@@ -1,0 +1,271 @@
+import * as THREE from 'three';
+
+export const isHeadless =
+  typeof navigator !== 'undefined' &&
+  (Boolean(navigator.webdriver) || /HeadlessChrome/i.test(navigator.userAgent));
+
+/**
+ * Creates standard WebGLRenderer with optimal settings for EduVerse 3D
+ */
+export function createEduRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: !isHeadless,
+    alpha: true,
+    powerPreference: 'high-performance',
+  });
+
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+  renderer.setPixelRatio(isHeadless ? 1 : Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = !isHeadless;
+  if (!isHeadless) {
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  }
+
+  return renderer;
+}
+
+/**
+ * Creates standard 3-point studio lighting with warm key and cool fill
+ */
+export function setupStudioLighting(scene: THREE.Scene, keyColor: number = 0xffffff, accentColor: number = 0x38bdf8): void {
+  const ambient = new THREE.AmbientLight(0xffffff, 0.4);
+  scene.add(ambient);
+
+  const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 0.6);
+  scene.add(hemiLight);
+
+  const keyLight = new THREE.DirectionalLight(keyColor, 1.2);
+  keyLight.position.set(5, 8, 5);
+  if (!isHeadless) {
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.width = 1024;
+    keyLight.shadow.mapSize.height = 1024;
+    keyLight.shadow.bias = -0.0005;
+  }
+  scene.add(keyLight);
+
+  const rimLight = new THREE.DirectionalLight(accentColor, 0.8);
+  rimLight.position.set(-6, 3, -6);
+  scene.add(rimLight);
+}
+
+/**
+ * Safely dispose a Three.js object hierarchy
+ */
+export function disposeHierarchy(obj: THREE.Object3D): void {
+  obj.traverse((child) => {
+    if ((child as THREE.Mesh).isMesh) {
+      const mesh = child as THREE.Mesh;
+      if (mesh.geometry) mesh.geometry.dispose();
+      if (Array.isArray(mesh.material)) {
+        mesh.material.forEach((m) => m.dispose());
+      } else if (mesh.material) {
+        mesh.material.dispose();
+      }
+    }
+  });
+}
+
+/**
+ * Creates high-resolution procedural canvas textures for scientific 3D notations,
+ * element symbols on spheres, mathematical formulas, and scientific badges.
+ */
+export function createTextTexture(
+  text: string,
+  options: {
+    fontSize?: number;
+    fontFamily?: string;
+    textColor?: string;
+    bgColor?: string;
+    borderColor?: string;
+    borderWidth?: number;
+    subText?: string;
+    subTextColor?: string;
+    width?: number;
+    height?: number;
+    padding?: number;
+  } = {}
+): THREE.CanvasTexture {
+  const width = options.width || 512;
+  const height = options.height || 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d')!;
+
+  if (options.bgColor) {
+    ctx.fillStyle = options.bgColor;
+    if (ctx.roundRect) {
+      ctx.roundRect(8, 8, width - 16, height - 16, 24);
+    } else {
+      ctx.rect(8, 8, width - 16, height - 16);
+    }
+    ctx.fill();
+  }
+
+  if (options.borderColor) {
+    ctx.strokeStyle = options.borderColor;
+    ctx.lineWidth = options.borderWidth || 8;
+    ctx.stroke();
+  }
+
+  const fontSize = options.fontSize || 96;
+  const fontFamily = options.fontFamily || "'DejaVu Sans', 'Arial', 'Be Vietnam Pro', system-ui, -apple-system, sans-serif";
+  ctx.font = `bold ${fontSize}px ${fontFamily}`;
+  ctx.fillStyle = options.textColor || '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  
+  const yOffset = options.subText ? height / 2 - fontSize * 0.25 : height / 2;
+  ctx.fillText(text, width / 2, yOffset);
+
+  if (options.subText) {
+    const subFontSize = Math.floor(fontSize * 0.42);
+    ctx.font = `600 ${subFontSize}px ${fontFamily}`;
+    ctx.fillStyle = options.subTextColor || '#38bdf8';
+    ctx.fillText(options.subText, width / 2, height / 2 + fontSize * 0.55);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/**
+ * Creates 3D Sprite with scientific label that always faces the camera
+ */
+export function createLabelSprite(
+  text: string,
+  options: {
+    fontSize?: number;
+    textColor?: string;
+    bgColor?: string;
+    borderColor?: string;
+    borderWidth?: number;
+    subText?: string;
+    subTextColor?: string;
+    width?: number;
+    height?: number;
+    scale?: [number, number, number];
+  } = {}
+): THREE.Sprite {
+  const canvasWidth = options.width || 512;
+  const canvasHeight = options.height || 256;
+  const defaultFontSize = options.subText ? 52 : 72;
+
+  const texture = createTextTexture(text, {
+    fontSize: options.fontSize || defaultFontSize,
+    textColor: options.textColor || '#ffffff',
+    bgColor: options.bgColor || 'rgba(15, 23, 42, 0.85)',
+    borderColor: options.borderColor || '#38bdf8',
+    borderWidth: options.borderWidth ?? 4,
+    subText: options.subText,
+    subTextColor: options.subTextColor,
+    width: canvasWidth,
+    height: canvasHeight,
+  });
+
+  const mat = new THREE.SpriteMaterial({
+    map: texture,
+    transparent: true,
+    depthTest: false,
+  });
+
+  const sprite = new THREE.Sprite(mat);
+  const s = options.scale || [1.6, 0.8, 1];
+  sprite.scale.set(s[0], s[1], s[2]);
+  return sprite;
+}
+
+/**
+ * Creates an authentic Glass / Gemstone material with PBR physical properties
+ */
+export function createPhysicalGlassMaterial(
+  colorHex: number = 0xffffff,
+  transmission: number = 0.95,
+  roughness: number = 0.08,
+  ior: number = 1.52
+): THREE.MeshPhysicalMaterial {
+  return new THREE.MeshPhysicalMaterial({
+    color: colorHex,
+    metalness: 0.05,
+    roughness: roughness,
+    transmission: transmission,
+    ior: ior,
+    thickness: 1.2,
+    transparent: true,
+    opacity: 0.9,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.1,
+  });
+}
+
+/**
+ * Creates soft Frosted Glass material according to Golden Rule 3 (transmission=0.85, roughness=0.15, opacity=0.85, ior=1.4)
+ */
+export function createFrostedGlassMaterial(
+  colorHex: number = 0x7dd3fc,
+  opacity: number = 0.85
+): THREE.MeshPhysicalMaterial {
+  return new THREE.MeshPhysicalMaterial({
+    color: colorHex,
+    transmission: 0.85,
+    roughness: 0.15,
+    ior: 1.4,
+    transparent: true,
+    opacity: opacity,
+    thickness: 0.8,
+  });
+}
+
+/**
+ * Creates gentle Matte Metal material (metalness=0.3, roughness=0.5, no blinding glares)
+ */
+export function createMatteMetalMaterial(
+  colorHex: number = 0xe2e8f0,
+  emissiveHex: number = 0x000000
+): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    color: colorHex,
+    metalness: 0.3,
+    roughness: 0.5,
+    emissive: emissiveHex,
+    emissiveIntensity: 0.1,
+  });
+}
+
+/**
+ * Creates natural matte sphere material for chemistry atoms (roughness=0.6, metalness=0.1, emissive=color, emissiveIntensity=0.15)
+ */
+export function createMatteAtomMaterial(
+  colorHex: number
+): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    color: colorHex,
+    metalness: 0.1,
+    roughness: 0.6,
+    emissive: colorHex,
+    emissiveIntensity: 0.15,
+  });
+}
+
+/**
+ * Creates an authentic Polished / Brushed Metallic material
+ */
+export function createPolishedMetalMaterial(
+  colorHex: number = 0xe2e8f0,
+  roughness: number = 0.12,
+  emissiveHex: number = 0x000000
+): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    color: colorHex,
+    metalness: 0.98,
+    roughness: roughness,
+    emissive: emissiveHex,
+    emissiveIntensity: 0.2,
+  });
+}

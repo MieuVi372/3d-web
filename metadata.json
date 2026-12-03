@@ -1,0 +1,8 @@
+{
+  "name": "EduVerse 3D - Không Gian Toán Lý Hóa Tương Tác",
+  "description": "Khám phá vũ trụ khoa học 3D tương tác sống động: Math Universe, Physics Lab và Chemistry Lab với các mô hình 3D, mô phỏng chuyển động, cân bằng phương trình và giải thích trực quan từng bước.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
