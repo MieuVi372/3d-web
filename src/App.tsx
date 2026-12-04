@@ -10,13 +10,254 @@ import { VirtualChemistryLab } from './components/VirtualChemistryLab';
 import { MathIntersection3D } from './components/MathIntersection3D';
 import { Curriculum190Explorer } from './components/Curriculum190Explorer';
 import { sound } from './utils/soundEffects';
-import { Bot, FlaskConical, Box, BookOpen, Sparkles, ArrowRight, CornerDownLeft } from 'lucide-react';
+import { Bot, FlaskConical, Box, BookOpen, ArrowLeft } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+
+// ---------------------------------------------------------------------------
+// Dữ liệu trang chủ
+// ---------------------------------------------------------------------------
+
+interface SampleProblem {
+  label: string;
+  grade: string;
+  /** Màu môn học: Toán = geo, Lý = phys, Hóa = chem (khớp Curriculum190Explorer) */
+  dotClass: string;
+  prompt: string;
+}
+
+const SAMPLE_PROBLEMS: SampleProblem[] = [
+  {
+    label: 'Hình chóp S.ABCD',
+    grade: 'Toán 11',
+    dotClass: 'bg-geo',
+    prompt: 'Cho hình chóp S.ABCD có đáy ABCD là hình bình hành. Gọi M là trung điểm SC. Tìm giao tuyến của (ABM) và (SBD).',
+  },
+  {
+    label: 'Con lắc lò xo',
+    grade: 'Lý 12',
+    dotClass: 'bg-phys',
+    prompt: 'Một con lắc lò xo dao động với A = 5cm, ω = 2π rad/s, φ = π/3 rad, viết phương trình dao động x(t) và tính vận tốc cực đại.',
+  },
+  {
+    label: 'Parabol y = ax²',
+    grade: 'Toán 9–10',
+    dotClass: 'bg-geo',
+    prompt: 'Cho hàm số bậc hai y = x² - 4x + 3. Xác định tọa độ đỉnh I, trục đối xứng và bảng biến thiên.',
+  },
+  {
+    label: 'Phản ứng H₂O',
+    grade: 'Hóa 10',
+    dotClass: 'bg-chem',
+    prompt: 'Cân bằng phương trình phản ứng đốt cháy khí Hydro trong khí Oxy tạo thành nước: H2 + O2 -> H2O.',
+  },
+];
+
+interface FeatureLink {
+  tab: ActiveTab;
+  icon: LucideIcon;
+  title: string;
+  description: string;
+  iconClass: string;
+  titleHoverClass: string;
+}
+
+const FEATURE_LINKS: FeatureLink[] = [
+  {
+    tab: 'chem_lab',
+    icon: FlaskConical,
+    title: 'Thí nghiệm Hóa',
+    description: 'Trộn hóa chất trong ống nghiệm 3D và xem phản ứng xảy ra.',
+    iconClass: 'text-chem',
+    titleHoverClass: 'group-hover:text-chem',
+  },
+  {
+    tab: 'intersection',
+    icon: Box,
+    title: 'Giao tuyến',
+    description: 'Chọn đề hình học không gian và xem giao tuyến của hai mặt phẳng.',
+    iconClass: 'text-geo',
+    titleHoverClass: 'group-hover:text-geo',
+  },
+  {
+    tab: 'curriculum',
+    icon: BookOpen,
+    title: 'Thư viện 190 bài',
+    description: 'Bài học Toán, Lý, Hóa lớp 9–12 có mô hình 3D, thanh chỉnh thông số và câu hỏi kiểm tra.',
+    iconClass: 'text-lib',
+    titleHoverClass: 'group-hover:text-lib',
+  },
+];
+
+// ---------------------------------------------------------------------------
+// Hình minh họa: hình chóp S.ABCD của đề mẫu đầu tiên
+// Nét liền = cạnh nhìn thấy, nét đứt = cạnh bị che (quy ước sách giáo khoa).
+// Đáy ABCD là hình bình hành (A + C = B + D), O là tâm đáy,
+// M là trung điểm SC, N = AM ∩ SO nên giao tuyến (ABM) ∩ (SBD) = BN.
+// ---------------------------------------------------------------------------
+
+const SOLID_EDGES: { d: string; delay: number }[] = [
+  { d: 'M50 212 L220 230', delay: 0.1 }, // AB
+  { d: 'M220 230 L300 170', delay: 0.25 }, // BC
+  { d: 'M175 30 L50 212', delay: 0.4 }, // SA
+  { d: 'M175 30 L220 230', delay: 0.55 }, // SB
+  { d: 'M175 30 L300 170', delay: 0.7 }, // SC
+];
+
+interface PointMark {
+  id: string;
+  x: number;
+  y: number;
+  lx: number;
+  ly: number;
+  anchor: 'start' | 'middle' | 'end';
+  color: string;
+  r: number;
+  delay: number;
+}
+
+const POINTS: PointMark[] = [
+  { id: 'S', x: 175, y: 30, lx: 175, ly: 18, anchor: 'middle', color: '#F1F5F9', r: 3.2, delay: 0.9 },
+  { id: 'A', x: 50, y: 212, lx: 40, ly: 230, anchor: 'end', color: '#F1F5F9', r: 3.2, delay: 0.9 },
+  { id: 'B', x: 220, y: 230, lx: 220, ly: 250, anchor: 'middle', color: '#F1F5F9', r: 3.2, delay: 0.9 },
+  { id: 'C', x: 300, y: 170, lx: 312, ly: 175, anchor: 'start', color: '#F1F5F9', r: 3.2, delay: 0.9 },
+  { id: 'D', x: 130, y: 152, lx: 119, ly: 150, anchor: 'end', color: '#F1F5F9', r: 3.2, delay: 0.9 },
+  { id: 'M', x: 237.5, y: 100, lx: 248, ly: 96, anchor: 'start', color: '#7DD3FC', r: 3.6, delay: 1.4 },
+  { id: 'O', x: 175, y: 191, lx: 166, ly: 208, anchor: 'end', color: '#94A3B8', r: 2.4, delay: 1.1 },
+  { id: 'N', x: 175, y: 137.3, lx: 165, ly: 131, anchor: 'end', color: '#FB923C', r: 4.2, delay: 2.2 },
+];
+
+const PyramidBlueprint: React.FC = () => (
+  <svg
+    viewBox="0 0 340 262"
+    className="w-full h-auto"
+    role="img"
+    aria-label="Hình chóp S.ABCD có M là trung điểm SC. Giao tuyến của hai mặt phẳng (ABM) và (SBD) là đoạn BN, với N là giao điểm của AM và SO."
+  >
+    {/* Mặt phẳng (ABM) */}
+    <polygon
+      points="50,212 220,230 237.5,100"
+      fill="#7DD3FC"
+      fillOpacity="0.09"
+      className="appear"
+      style={{ animationDelay: '1.3s' }}
+    />
+
+    {/* Đường phụ: AC, BD, SO (chấm mờ) */}
+    <g
+      fill="none"
+      stroke="#64748B"
+      strokeWidth="1"
+      strokeDasharray="1.5 4"
+      strokeLinecap="round"
+      className="appear"
+      style={{ animationDelay: '1.1s' }}
+    >
+      <path d="M50 212 L300 170" />
+      <path d="M220 230 L130 152" />
+      <path d="M175 30 L175 191" />
+    </g>
+
+    {/* Cạnh bị che: SD, DA, DC (nét đứt) */}
+    <g
+      fill="none"
+      stroke="#94A3B8"
+      strokeWidth="1.6"
+      strokeDasharray="6 5"
+      className="appear"
+      style={{ animationDelay: '1.1s' }}
+    >
+      <path d="M175 30 L130 152" />
+      <path d="M130 152 L50 212" />
+      <path d="M130 152 L300 170" />
+    </g>
+
+    {/* Cạnh nhìn thấy (nét liền, vẽ lần lượt) */}
+    <g fill="none" stroke="#F1F5F9" strokeWidth="2" strokeLinejoin="round">
+      {SOLID_EDGES.map((edge) => (
+        <path
+          key={edge.d}
+          d={edge.d}
+          pathLength={1}
+          className="draw-line"
+          style={{ animationDelay: `${edge.delay}s` }}
+        />
+      ))}
+    </g>
+
+    {/* AM: đường nằm trong (ABM) */}
+    <path
+      d="M50 212 L237.5 100"
+      fill="none"
+      stroke="#7DD3FC"
+      strokeWidth="1.6"
+      pathLength={1}
+      className="draw-line"
+      style={{ animationDelay: '1.4s' }}
+    />
+
+    {/* BN: giao tuyến cần tìm */}
+    <path
+      d="M220 230 L175 137.3"
+      fill="none"
+      stroke="#FB923C"
+      strokeWidth="3.4"
+      pathLength={1}
+      className="draw-line"
+      style={{ animationDelay: '1.9s', animationDuration: '0.5s' }}
+    />
+
+    {/* Điểm và tên điểm */}
+    {POINTS.map((p) => (
+      <g key={p.id} className="appear" style={{ animationDelay: `${p.delay}s` }}>
+        <circle cx={p.x} cy={p.y} r={p.r} fill={p.color} />
+        <text
+          x={p.lx}
+          y={p.ly}
+          textAnchor={p.anchor}
+          fill={p.color === '#F1F5F9' ? '#CBD5E1' : p.color}
+          fontSize="14"
+          fontWeight="600"
+          fontFamily="'JetBrains Mono', ui-monospace, monospace"
+          stroke="#0F172A"
+          strokeWidth="4"
+          paintOrder="stroke"
+        >
+          {p.id}
+        </text>
+      </g>
+    ))}
+  </svg>
+);
+
+// ---------------------------------------------------------------------------
+// Tiêu đề chung cho các trang tính năng
+// ---------------------------------------------------------------------------
+
+const SubPageHeader: React.FC<{ title: string; accentClass: string; onBack: () => void }> = ({
+  title,
+  accentClass,
+  onBack,
+}) => (
+  <div className="flex items-center justify-between text-xs text-slate-400">
+    <button
+      type="button"
+      onClick={onBack}
+      className="hover:text-white transition-colors flex items-center gap-1.5 cursor-pointer min-h-11 pr-3"
+    >
+      <ArrowLeft className="w-3.5 h-3.5" />
+      <span>Về trang chủ</span>
+    </button>
+    <span className={`${accentClass} font-semibold`}>{title}</span>
+  </div>
+);
+
+// ---------------------------------------------------------------------------
+// App
+// ---------------------------------------------------------------------------
 
 export default function App() {
   const [currentTab, setCurrentTab] = useState<ActiveTab>('home');
-  const [homeInputText, setHomeInputText] = useState<string>(
-    'Cho hình chóp S.ABCD có đáy ABCD là hình bình hành. Gọi M là trung điểm SC. Tìm giao tuyến của (ABM) và (SBD).'
-  );
+  const [homeInputText, setHomeInputText] = useState<string>(SAMPLE_PROBLEMS[0].prompt);
   const [activeAiPrompt, setActiveAiPrompt] = useState<string>('');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
 
@@ -57,8 +298,10 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const goHome = () => handleSelectTab('home');
+
   return (
-    <div className="min-h-screen bg-[#0F172A] text-[#F1F5F9] flex flex-col selection:bg-[#FB923C] selection:text-slate-950 font-sans">
+    <div className="min-h-screen bg-ink text-[#F1F5F9] flex flex-col selection:bg-phys selection:text-slate-950 font-sans">
       {/* Top Navbar */}
       <Navbar
         currentTab={currentTab}
@@ -68,226 +311,170 @@ export default function App() {
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 lg:px-8 py-6 pb-16 flex flex-col">
-        {/* ========================================================================= */}
-        {/* 1. TRANG CHỦ BỐ CỤC (1 MÀN HÌNH GỌN GÀNG) */}
-        {/* ========================================================================= */}
+      <main className="relative isolate flex-1 max-w-7xl w-full mx-auto px-4 lg:px-8 py-6 pb-16 flex flex-col">
+        {/* ===================================================================== */}
+        {/* TRANG CHỦ: nhập đề ở bên trái, hình minh họa ở bên phải, lối tắt bên dưới */}
+        {/* ===================================================================== */}
         {currentTab === 'home' && (
-          <section className="flex-1 flex flex-col items-center justify-center my-auto py-6 sm:py-10 max-w-4xl mx-auto w-full animate-fade-in gap-8">
-            {/* Header Brand */}
-            <div className="flex flex-col items-center text-center gap-2">
-              <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-cyan-500 via-blue-600 to-[#FB923C] p-0.5 shadow-xl shadow-[#FB923C]/20 flex items-center justify-center mb-1">
-                <div className="w-full h-full bg-[#0F172A] rounded-[14px] flex items-center justify-center text-2xl font-black text-white">
-                  3D
+          <section className="flex-1 flex flex-col justify-center py-4 sm:py-8 animate-fade-in">
+            {/* Nền giấy kẻ ô */}
+            <div aria-hidden="true" className="paper-grid pointer-events-none absolute inset-0 -z-10" />
+
+            <div className="grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] gap-x-14 gap-y-10 items-center">
+              {/* Cột trái: tiêu đề + ô nhập đề */}
+              <div className="flex flex-col gap-7">
+                <div className="flex flex-col gap-3">
+                  <h1 className="text-3xl sm:text-4xl lg:text-[2.75rem] font-extrabold tracking-tight leading-[1.15] text-white max-w-xl">
+                    Dán đề bài, nhận hình 3D và lời giải từng bước
+                  </h1>
+                  <p className="text-slate-300 text-sm sm:text-base leading-relaxed max-w-lg">
+                    Toán, Lý, Hóa lớp 9–12: AI vẽ hình cho bạn xoay xem, rồi giải thích từng bước bằng chính hình đó.
+                  </p>
+                </div>
+
+                <div className="w-full p-5 sm:p-6 rounded-3xl bg-panel border border-white/10 shadow-2xl shadow-black/30 flex flex-col gap-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <label htmlFor="home-problem" className="text-sm font-bold text-slate-100 flex items-center gap-2">
+                      <Bot className="w-4 h-4 text-phys" />
+                      <span>Đề bài</span>
+                    </label>
+                    <span className="hidden sm:inline text-[11px] text-slate-400">Ctrl hoặc ⌘ + Enter để gửi</span>
+                  </div>
+
+                  <textarea
+                    id="home-problem"
+                    value={homeInputText}
+                    onChange={(e) => setHomeInputText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                        handleSolveFromHome();
+                      }
+                    }}
+                    rows={4}
+                    placeholder="Dán đề bài vào đây... (Ví dụ: Cho hình chóp S.ABCD có đáy ABCD là hình bình hành. Gọi M là trung điểm SC. Tìm giao tuyến của (ABM) và (SBD)...)"
+                    className="w-full bg-ink text-white placeholder-slate-500 rounded-2xl p-4 text-sm border border-white/10 focus:outline-none focus:border-phys focus:ring-1 focus:ring-phys transition resize-none leading-relaxed"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={handleSolveFromHome}
+                    disabled={!homeInputText.trim()}
+                    className="h-12 w-full rounded-2xl bg-phys hover:bg-orange-400 text-slate-950 font-extrabold text-sm transition flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-phys/25 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <Bot className="w-5 h-5" />
+                    <span>Vẽ 3D và giải</span>
+                  </button>
+
+                  {/* Đề mẫu: chấm màu cho biết môn học */}
+                  <div className="flex flex-wrap items-center gap-2 pt-4 border-t border-white/10">
+                    <span className="text-xs text-slate-400 mr-1">Thử một đề mẫu</span>
+                    {SAMPLE_PROBLEMS.map((item) => (
+                      <button
+                        key={item.label}
+                        type="button"
+                        onClick={() => handleSelectSample(item.prompt)}
+                        className="min-h-10 px-3.5 rounded-full bg-ink hover:bg-white/10 border border-white/10 hover:border-white/30 text-xs text-slate-200 hover:text-white transition-colors flex items-center gap-2 cursor-pointer"
+                      >
+                        <span className={`w-2 h-2 rounded-full ${item.dotClass}`} aria-hidden="true" />
+                        <span>{item.label}</span>
+                        <span className="text-slate-400">{item.grade}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
-              <h1 className="text-3xl sm:text-4xl md:text-5xl font-black tracking-tight text-white">
-                EDUVERSE 3D
-              </h1>
-              <p className="text-slate-300 text-xs sm:text-sm max-w-xl leading-relaxed">
-                Nền tảng học Toán • Lý • Hóa bằng hình học & mô phỏng 3D trực quan dành cho học sinh Lớp 9 - 12
-              </p>
-            </div>
 
-            {/* Ô Nhập Đề Lớn Ở Giữa */}
-            <div className="w-full p-6 sm:p-8 rounded-3xl bg-[#1E293B] border border-white/10 shadow-2xl flex flex-col gap-4">
-              <div className="flex items-center justify-between">
-                <label className="text-xs sm:text-sm font-bold text-slate-200 flex items-center gap-2">
-                  <Bot className="w-4 h-4 text-[#FB923C]" />
-                  <span>Dán hoặc gõ đề bài cần giải:</span>
-                </label>
-                <span className="text-[11px] text-slate-400">Toán • Lý • Hóa (Lớp 9-12)</span>
-              </div>
-
-              <div className="relative">
-                <textarea
-                  value={homeInputText}
-                  onChange={(e) => setHomeInputText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                      handleSolveFromHome();
-                    }
-                  }}
-                  rows={4}
-                  placeholder="Dán đề bài vào đây... (Ví dụ: Cho hình chóp S.ABCD có đáy ABCD là hình bình hành. Gọi M là trung điểm SC. Tìm giao tuyến của (ABM) và (SBD)...)"
-                  className="w-full bg-[#0F172A] text-white placeholder-slate-400 rounded-xl p-4 text-xs sm:text-sm border border-white/10 focus:outline-none focus:border-[#FB923C] focus:ring-1 focus:ring-[#FB923C] transition resize-none leading-relaxed"
-                />
-              </div>
-
-              {/* Nút [🤖 AI GIẢI] */}
-              <button
-                onClick={handleSolveFromHome}
-                disabled={!homeInputText.trim()}
-                className="h-11 w-full rounded-xl bg-[#FB923C] hover:bg-orange-400 text-slate-950 font-extrabold text-sm transition flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-[#FB923C]/25 active:scale-95 disabled:opacity-50"
-              >
-                <Bot className="w-5 h-5" />
-                <span>🤖 AI GIẢI 3D NGAY</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-
-              {/* Chip Đề Bài Mẫu Chuẩn */}
-              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/5">
-                <span className="text-xs text-slate-400 font-medium">Gợi ý đề nhanh:</span>
-                {[
-                  {
-                    label: '📐 Hình chóp S.ABCD',
-                    grade: 'Toán 11',
-                    prompt: 'Cho hình chóp S.ABCD có đáy ABCD là hình bình hành. Gọi M là trung điểm SC. Tìm giao tuyến của (ABM) và (SBD).',
-                  },
-                  {
-                    label: '⚡ Con lắc lò xo',
-                    grade: 'Lý 12',
-                    prompt: 'Một con lắc lò xo dao động với A = 5cm, ω = 2π rad/s, φ = π/3 rad, viết phương trình dao động x(t) và tính vận tốc cực đại.',
-                  },
-                  {
-                    label: '📊 Parabol y = ax²',
-                    grade: 'Toán 9-10',
-                    prompt: 'Cho hàm số bậc hai y = x² - 4x + 3. Xác định tọa độ đỉnh I, trục đối xứng và bảng biến thiên.',
-                  },
-                  {
-                    label: '🧪 Phản ứng H₂O',
-                    grade: 'Hóa 10',
-                    prompt: 'Cân bằng phương trình phản ứng đốt cháy khí Hydro trong khí Oxy tạo thành nước: H2 + O2 -> H2O.',
-                  },
-                ].map((item, idx) => (
+              {/* Cột phải: hình chóp vẽ trên giấy kẻ ô */}
+              <figure className="flex flex-col items-center gap-4 w-full max-w-md lg:max-w-none mx-auto">
+                <div className="w-full max-w-[28rem]">
+                  <PyramidBlueprint />
+                </div>
+                <figcaption className="flex flex-col items-center gap-3 text-center max-w-sm">
+                  <span className="text-sm text-slate-300 leading-relaxed">
+                    Giao tuyến của (ABM) và (SBD) là{' '}
+                    <span className="font-mono font-semibold text-phys">BN</span>, với N là giao điểm của AM và SO.
+                  </span>
                   <button
-                    key={idx}
-                    onClick={() => handleSelectSample(item.prompt)}
-                    className="px-3 py-1.5 rounded-xl bg-[#0F172A] hover:bg-white/10 border border-white/5 hover:border-[#FB923C]/40 text-xs text-slate-300 hover:text-white transition active:scale-95 flex items-center gap-1.5 cursor-pointer"
+                    type="button"
+                    onClick={() => handleSelectSample(SAMPLE_PROBLEMS[0].prompt)}
+                    className="min-h-10 px-4 rounded-full border border-phys/40 text-phys hover:bg-phys/10 text-xs font-semibold transition-colors cursor-pointer"
                   >
-                    <span>{item.label}</span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-cyan-950/90 text-cyan-300 font-mono">
-                      {item.grade}
+                    Xem lời giải đề này
+                  </button>
+                </figcaption>
+              </figure>
+
+              {/* Lối tắt tới 3 tính năng còn lại */}
+              <nav
+                aria-label="Lối tắt tính năng"
+                className="lg:col-span-2 grid grid-cols-1 md:grid-cols-3 border-t border-white/10"
+              >
+                {FEATURE_LINKS.map(({ tab, icon: Icon, title, description, iconClass, titleHoverClass }) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => {
+                      sound.playClick();
+                      handleSelectTab(tab);
+                    }}
+                    className="group text-left p-5 flex items-start gap-4 cursor-pointer hover:bg-white/[0.03] transition-colors border-b border-white/10 last:border-b-0 md:border-b-0 md:border-l md:first:border-l-0"
+                  >
+                    <Icon className={`w-6 h-6 shrink-0 mt-0.5 ${iconClass}`} />
+                    <span className="flex flex-col gap-1">
+                      <span className={`text-sm font-bold text-white transition-colors ${titleHoverClass}`}>{title}</span>
+                      <span className="text-xs text-slate-400 leading-relaxed">{description}</span>
                     </span>
                   </button>
                 ))}
-              </div>
-            </div>
-
-            {/* Dòng "Hoặc chọn:" với 3 nút chức năng trực tiếp */}
-            <div className="w-full flex flex-col items-center gap-3">
-              <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                Hoặc chọn tính năng trực tiếp:
-              </span>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full">
-                {/* 1. Thí nghiệm Hóa */}
-                <button
-                  onClick={() => {
-                    sound.playClick();
-                    handleSelectTab('chem_lab');
-                  }}
-                  className="h-11 px-4 rounded-xl bg-[#1E293B] hover:bg-slate-800 border border-[#86EFAC]/30 text-[#86EFAC] font-bold text-xs sm:text-sm transition flex items-center justify-center gap-2 cursor-pointer shadow-md active:scale-95"
-                >
-                  <FlaskConical className="w-4 h-4 text-[#86EFAC]" />
-                  <span>🧪 Thí Nghiệm Hóa</span>
-                </button>
-
-                {/* 2. Giao Tuyến */}
-                <button
-                  onClick={() => {
-                    sound.playClick();
-                    handleSelectTab('intersection');
-                  }}
-                  className="h-11 px-4 rounded-xl bg-[#1E293B] hover:bg-slate-800 border border-[#7DD3FC]/30 text-[#7DD3FC] font-bold text-xs sm:text-sm transition flex items-center justify-center gap-2 cursor-pointer shadow-md active:scale-95"
-                >
-                  <Box className="w-4 h-4 text-[#7DD3FC]" />
-                  <span>📐 Giao Tuyến</span>
-                </button>
-
-                {/* 3. Thư viện bài học */}
-                <button
-                  onClick={() => {
-                    sound.playClick();
-                    handleSelectTab('curriculum');
-                  }}
-                  className="h-11 px-4 rounded-xl bg-[#1E293B] hover:bg-slate-800 border border-amber-400/30 text-amber-300 font-bold text-xs sm:text-sm transition flex items-center justify-center gap-2 cursor-pointer shadow-md active:scale-95"
-                >
-                  <BookOpen className="w-4 h-4 text-amber-300" />
-                  <span>📚 Thư Viện Bài Học</span>
-                </button>
-              </div>
+              </nav>
             </div>
           </section>
         )}
 
-        {/* ========================================================================= */}
-        {/* TÍNH NĂNG 1: NHẬP ĐỀ → AI VẼ 3D + GIẢI */}
-        {/* ========================================================================= */}
+        {/* ===================================================================== */}
+        {/* TÍNH NĂNG: NHẬP ĐỀ → AI VẼ 3D + GIẢI */}
+        {/* ===================================================================== */}
         {currentTab === 'ai' && (
           <section className="flex flex-col gap-4 animate-fade-in w-full">
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <button
-                onClick={() => handleSelectTab('home')}
-                className="hover:text-white transition flex items-center gap-1.5 cursor-pointer"
-              >
-                <span>← Về trang chủ</span>
-              </button>
-              <span className="text-[#FB923C] font-semibold">Tính năng 1: AI Vẽ 3D & Viết Giải</span>
-            </div>
+            <SubPageHeader title="AI vẽ 3D và viết lời giải" accentClass="text-phys" onBack={goHome} />
             <AiProblemSolver initialPrompt={activeAiPrompt} />
           </section>
         )}
 
-        {/* ========================================================================= */}
-        {/* TÍNH NĂNG 2: PHÒNG THÍ NGHIỆM HÓA */}
-        {/* ========================================================================= */}
+        {/* ===================================================================== */}
+        {/* TÍNH NĂNG: PHÒNG THÍ NGHIỆM HÓA */}
+        {/* ===================================================================== */}
         {currentTab === 'chem_lab' && (
           <section className="flex flex-col gap-4 animate-fade-in w-full">
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <button
-                onClick={() => handleSelectTab('home')}
-                className="hover:text-white transition flex items-center gap-1.5 cursor-pointer"
-              >
-                <span>← Về trang chủ</span>
-              </button>
-              <span className="text-[#86EFAC] font-semibold">Tính năng 2: Phòng Thí Nghiệm Hóa Học 3D</span>
-            </div>
+            <SubPageHeader title="Phòng thí nghiệm Hóa học 3D" accentClass="text-chem" onBack={goHome} />
             <VirtualChemistryLab />
           </section>
         )}
 
-        {/* ========================================================================= */}
-        {/* TÍNH NĂNG 3: GIAO TUYẾN */}
-        {/* ========================================================================= */}
+        {/* ===================================================================== */}
+        {/* TÍNH NĂNG: GIAO TUYẾN */}
+        {/* ===================================================================== */}
         {currentTab === 'intersection' && (
           <section className="flex flex-col gap-4 animate-fade-in w-full">
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <button
-                onClick={() => handleSelectTab('home')}
-                className="hover:text-white transition flex items-center gap-1.5 cursor-pointer"
-              >
-                <span>← Về trang chủ</span>
-              </button>
-              <span className="text-[#7DD3FC] font-semibold">Tính năng 3: Giao Tuyến & Hình Học Không Gian</span>
-            </div>
+            <SubPageHeader title="Giao tuyến và hình học không gian" accentClass="text-geo" onBack={goHome} />
             <MathIntersection3D />
           </section>
         )}
 
-        {/* ========================================================================= */}
-        {/* TÍNH NĂNG 4: THƯ VIỆN BÀI 3D (190 BÀI) */}
-        {/* ========================================================================= */}
+        {/* ===================================================================== */}
+        {/* TÍNH NĂNG: THƯ VIỆN BÀI 3D (190 BÀI) */}
+        {/* ===================================================================== */}
         {currentTab === 'curriculum' && (
           <section className="flex flex-col gap-4 animate-fade-in w-full">
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <button
-                onClick={() => handleSelectTab('home')}
-                className="hover:text-white transition flex items-center gap-1.5 cursor-pointer"
-              >
-                <span>← Về trang chủ</span>
-              </button>
-              <span className="text-amber-300 font-semibold">Tính năng 4: Thư Viện 190 Bài Học 3D</span>
-            </div>
+            <SubPageHeader title="Thư viện 190 bài học 3D" accentClass="text-lib" onBack={goHome} />
             <Curriculum190Explorer />
           </section>
         )}
       </main>
 
-      {/* Clean Minimalist Footer */}
-      <footer className="border-t border-white/10 bg-[#0F172A] py-5 px-4 text-center text-xs text-slate-500">
-        <p>
-          EDUVERSE 3D • Nền tảng học Toán Lý Hóa 3D Lớp 9 - 12 • Chuẩn 8 Quy Tắc Vàng 3D
-        </p>
+      {/* Footer */}
+      <footer className="border-t border-white/10 bg-ink py-5 px-4 text-center text-xs text-slate-500">
+        <p>EduVerse 3D. Nền tảng học Toán, Lý, Hóa 3D lớp 9–12, chuẩn 8 Quy tắc vàng 3D.</p>
       </footer>
     </div>
   );
