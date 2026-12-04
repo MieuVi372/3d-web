@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Lesson3D } from '../data/curriculum190Data';
 import { createEduRenderer, createLabelSprite } from '../utils/threeHelpers';
 import { sound } from '../utils/soundEffects';
+import { emitProgress } from '../utils/progressEvents';
 import { RotateCcw, Sparkles, Send, CheckCircle2, HelpCircle } from 'lucide-react';
 
 interface Lesson3DViewerProps {
@@ -410,6 +411,9 @@ export const Lesson3DViewer: React.FC<Lesson3DViewerProps> = ({
   // Handle slider changes
   const handleSliderChange = (key: string, val: number) => {
     setSliderValues((prev) => ({ ...prev, [key]: val }));
+    if (lesson.modelType === 'parabola_3d' && key === 'a') {
+      emitProgress({ type: 'flag', flag: 'parabola:a' });
+    }
     sound.playClick();
   };
 
@@ -441,6 +445,7 @@ export const Lesson3DViewer: React.FC<Lesson3DViewerProps> = ({
     if (selectedOption === null) return;
     setQuizSubmitted(true);
     if (selectedOption === lesson.quiz[0].correctIndex) {
+      emitProgress({ type: 'lesson-quiz-correct', lessonId: lesson.id });
       sound.playSuccess();
     } else {
       sound.playWarningChime();

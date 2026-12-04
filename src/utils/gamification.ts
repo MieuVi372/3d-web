@@ -129,16 +129,16 @@ export const INITIAL_MISSIONS: Mission[] = [
     requirement: 'Tùy chỉnh biên độ A và tần số góc omega',
     starsReward: 2,
     completed: false,
-    hint: 'Vào hành tinh Lý và chỉnh thanh trượt con lắc.',
+    hint: 'Vào tab Vật lý, kéo thanh trượt biên độ A và tần số góc ω.',
   },
   {
     id: 'm_math_1',
     subject: 'math',
-    title: 'Trồng cây Parabol trong Vườn Toán',
-    requirement: 'Uốn cong đồ thị bậc hai y = ax²',
+    title: 'Uốn cong đồ thị Parabol',
+    requirement: 'Thay đổi hệ số a của đồ thị bậc hai y = ax²',
     starsReward: 2,
     completed: false,
-    hint: 'Vào vườn Toán và kéo slider hệ số a.',
+    hint: 'Vào Thư viện 190 bài, mở bài "Đồ thị Parabol y = ax²" (Toán 9) và kéo thanh trượt a.',
   },
 ];
 

@@ -21,6 +21,7 @@ import {
 } from '../utils/testTubePhysics';
 import { RealisticTestTubeCanvas } from './RealisticTestTubeCanvas';
 import { sound } from '../utils/soundEffects';
+import { emitProgress } from '../utils/progressEvents';
 import confetti from 'canvas-confetti';
 import {
   Sparkles,
@@ -198,6 +199,7 @@ export const VirtualChemistryLab: React.FC = () => {
   // Execute a single AI reaction (3D effects + audio + auto-log to notebook)
   const executeAiReaction = (rx: AiReactionRecord, excessNote: string | null) => {
     triggeredIdsRef.current.add(rx.id);
+    emitProgress({ type: 'reaction', reactionId: rx.id });
     setActiveReaction(rx);
     setActiveExcessNote(excessNote);
     setTubeTemp(Math.max(15, Math.min(100, 25 + rx.effect.tempDeltaC)));

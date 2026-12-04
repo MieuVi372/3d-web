@@ -29,13 +29,28 @@ interface MissionsModalProps {
   onClose: () => void;
   starsCount: number;
   onSelectMission?: (mission: Mission) => void;
+  /** Mã các nhiệm vụ đã hoàn thành (tính từ tiến độ thật của người học) */
+  completedMissionIds?: string[];
+  /** Số ngày học liên tiếp của người học, hiển thị ở dòng "Bạn" trên bảng xếp hạng */
+  streakDays?: number;
+  /** Tab "Storyboard 60s & Prompts AI" là tài liệu làm video quảng bá, mặc định ẩn với học sinh */
+  showStoryboard?: boolean;
 }
+
+const SUBJECT_LABEL: Record<Mission['subject'], string> = {
+  chemistry: 'Hóa',
+  physics: 'Lý',
+  math: 'Toán',
+};
 
 export const MissionsModal: React.FC<MissionsModalProps> = ({
   isOpen,
   onClose,
   starsCount,
   onSelectMission,
+  completedMissionIds = [],
+  streakDays = 0,
+  showStoryboard = false,
 }) => {
   const [activeTab, setActiveTab] = useState<'missions' | 'ranks' | 'storyboard'>('missions');
   const [copiedPromptIdx, setCopiedPromptIdx] = useState<number | null>(null);
@@ -43,6 +58,13 @@ export const MissionsModal: React.FC<MissionsModalProps> = ({
   if (!isOpen) return null;
 
   const { currentRank, nextRank, progressPercent } = calculateProgressToNextRank(starsCount);
+
+  // Bảng xếp hạng: dòng "Bạn" dùng số sao thật, rồi xếp lại thứ hạng theo số sao
+  const board = MOCK_LEADERBOARD.map((u) =>
+    u.name.includes('Bạn') ? { ...u, stars: starsCount, title: currentRank.title, streakDays } : u
+  )
+    .sort((a, b) => b.stars - a.stars)
+    .map((u, i) => ({ ...u, rank: i + 1 }));
 
   const handleCopyPrompt = (text: string, idx: number) => {
     sound.playClick();
@@ -120,7 +142,7 @@ export const MissionsModal: React.FC<MissionsModalProps> = ({
             }`}
           >
             <Award className="w-4 h-4" />
-            <span>10 Nhiệm Vụ Khoa Học</span>
+            <span>{INITIAL_MISSIONS.length} Nhiệm Vụ Khoa Học</span>
           </button>
           <button
             onClick={() => {
@@ -136,20 +158,22 @@ export const MissionsModal: React.FC<MissionsModalProps> = ({
             <Trophy className="w-4 h-4" />
             <span>Bảng Vinh Danh & Cấp Bậc</span>
           </button>
-          <button
-            onClick={() => {
-              sound.playClick();
-              setActiveTab('storyboard');
-            }}
-            className={`flex-1 py-3 px-4 text-center transition flex items-center justify-center gap-2 border-b-2 ${
-              activeTab === 'storyboard'
-                ? 'border-amber-400 text-amber-300 bg-white/5'
-                : 'border-transparent text-slate-400 hover:text-white'
-            }`}
-          >
-            <Film className="w-4 h-4" />
-            <span>Storyboard 60s & Prompts AI</span>
-          </button>
+          {showStoryboard && (
+            <button
+              onClick={() => {
+                sound.playClick();
+                setActiveTab('storyboard');
+              }}
+              className={`flex-1 py-3 px-4 text-center transition flex items-center justify-center gap-2 border-b-2 ${
+                activeTab === 'storyboard'
+                  ? 'border-amber-400 text-amber-300 bg-white/5'
+                  : 'border-transparent text-slate-400 hover:text-white'
+              }`}
+            >
+              <Film className="w-4 h-4" />
+              <span>Storyboard 60s & Prompts AI</span>
+            </button>
+          )}
         </div>
 
         {/* Tab Contents */}
@@ -159,7 +183,7 @@ export const MissionsModal: React.FC<MissionsModalProps> = ({
             <div className="space-y-4">
               <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-between text-xs text-amber-200">
                 <span>
-                  Hoàn thành mỗi nhiệm vụ để tích lũy <strong>ngôi sao tri thức ⭐</strong> và mở khóa các thành phố mới trên hành tinh Hóa, Lý, Toán!
+                  Hoàn thành mỗi nhiệm vụ để nhận <strong>ngôi sao tri thức ⭐</strong> và lên cấp. Bạn đã xong {completedMissionIds.length}/{INITIAL_MISSIONS.length} nhiệm vụ.
                 </span>
               </div>
 
@@ -167,17 +191,28 @@ export const MissionsModal: React.FC<MissionsModalProps> = ({
                 {INITIAL_MISSIONS.map((m, idx) => (
                   <div
                     key={m.id}
-                    className="p-4 rounded-2xl bg-slate-800/70 border border-white/10 hover:border-amber-400/40 transition flex flex-col justify-between gap-3 shadow-md"
+                    className={`p-4 rounded-2xl border transition flex flex-col justify-between gap-3 shadow-md ${
+                      completedMissionIds.includes(m.id)
+                        ? 'bg-emerald-950/30 border-emerald-500/40'
+                        : 'bg-slate-800/70 border-white/10 hover:border-amber-400/40'
+                    }`}
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2">
                         <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-slate-900 text-slate-400 border border-white/5">
-                          Nhiệm vụ {idx + 1} • {m.subject}
+                          Nhiệm vụ {idx + 1} • {SUBJECT_LABEL[m.subject]}
                         </span>
-                        <span className="text-xs font-bold text-amber-400 flex items-center gap-0.5">
-                          <span>+{m.starsReward}</span>
-                          <span>⭐</span>
-                        </span>
+                        {completedMissionIds.includes(m.id) ? (
+                          <span className="text-xs font-bold text-emerald-400 flex items-center gap-1">
+                            <CheckCircle className="w-3.5 h-3.5" />
+                            <span>Đã xong +{m.starsReward} ⭐</span>
+                          </span>
+                        ) : (
+                          <span className="text-xs font-bold text-amber-400 flex items-center gap-0.5">
+                            <span>+{m.starsReward}</span>
+                            <span>⭐</span>
+                          </span>
+                        )}
                       </div>
                       <h4 className="font-extrabold text-sm text-white mt-1.5">{m.title}</h4>
                       <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">{m.requirement}</p>
@@ -185,7 +220,7 @@ export const MissionsModal: React.FC<MissionsModalProps> = ({
 
                     <div className="pt-2 border-t border-white/5 flex items-center justify-between text-xs">
                       <span className="text-[11px] text-cyan-400 italic">Gợi ý: {m.hint}</span>
-                      {onSelectMission && (
+                      {onSelectMission && !completedMissionIds.includes(m.id) && (
                         <button
                           onClick={() => {
                             sound.playClick();
@@ -241,10 +276,10 @@ export const MissionsModal: React.FC<MissionsModalProps> = ({
               <div>
                 <h4 className="text-xs font-bold uppercase text-slate-400 mb-3 flex items-center gap-2">
                   <Trophy className="w-4 h-4 text-amber-400" />
-                  Bảng Xếp Hạng Vũ Trụ (Tuần Này)
+                  Bảng Xếp Hạng Vũ Trụ (người chơi khác là dữ liệu mẫu)
                 </h4>
                 <div className="space-y-2">
-                  {MOCK_LEADERBOARD.map((user) => (
+                  {board.map((user) => (
                     <div
                       key={user.rank}
                       className={`p-3 rounded-2xl border flex items-center justify-between gap-3 text-xs ${
@@ -276,7 +311,7 @@ export const MissionsModal: React.FC<MissionsModalProps> = ({
 
                       <div className="flex items-center gap-4 text-right">
                         <div className="flex items-center gap-1 text-amber-400 font-bold font-mono">
-                          <span>{user.name.includes('Bạn') ? starsCount : user.stars}</span>
+                          <span>{user.stars}</span>
                           <span>⭐</span>
                         </div>
                         <div className="hidden sm:flex items-center gap-1 text-rose-400 font-mono text-[11px]">
@@ -292,7 +327,7 @@ export const MissionsModal: React.FC<MissionsModalProps> = ({
           )}
 
           {/* TAB 3: STORYBOARD 60S & PROMPTS */}
-          {activeTab === 'storyboard' && (
+          {showStoryboard && activeTab === 'storyboard' && (
             <div className="space-y-6">
               {/* 60s Storyboard Timeline */}
               <div>

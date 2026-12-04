@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { QUIZ_QUESTIONS, QuizQuestion } from '../data/formulasData';
 import { sound } from '../utils/soundEffects';
+import { emitProgress } from '../utils/progressEvents';
 import confetti from 'canvas-confetti';
 import { X, Award, CheckCircle2, XCircle, RotateCcw, HelpCircle } from 'lucide-react';
 
@@ -43,6 +44,7 @@ export const QuizModal: React.FC<QuizModalProps> = ({ isOpen, onClose }) => {
       setIsAnswered(false);
     } else {
       setShowSummary(true);
+      emitProgress({ type: 'quiz-complete', score, total: QUIZ_QUESTIONS.length });
       sound.playSuccess();
     }
   };

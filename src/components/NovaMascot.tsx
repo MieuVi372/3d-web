@@ -18,10 +18,10 @@ const NOVA_QUOTES: Record<string, string[]> = {
     'Làm đúng trắc nghiệm cuối bài để nhận thêm sao thưởng nhé! ⭐',
   ],
   hero: [
-    'Chào bạn! Mình là Nova, bạn đồng hành trên chuyến du hành vũ trụ EduVerse!',
-    'Bạn muốn ghé thăm Hành tinh Toán (Xanh dương), Lý (Cam) hay Hóa (Xanh lục) trước?',
-    'Mỗi hành tinh có những bí ẩn khoa học kỳ thú đang chờ bạn giải mã đó!',
-    'Bấm "BẮT ĐẦU HÀNH TRÌNH" để cùng mình khám phá vũ trụ nhé!',
+    'Chào bạn! Mình là Nova, bạn đồng hành học Toán, Lý, Hóa 3D ở EduVerse!',
+    'Dán một đề bài vào ô nhập đề, mình sẽ cùng bạn xem hình 3D và lời giải nhé!',
+    'Chưa có đề trong tay? Bấm thử một đề mẫu như hình chóp S.ABCD hay con lắc lò xo!',
+    'Làm nhiệm vụ và Thử thách khoa học để nhận sao ⭐ và lên cấp nhé!',
   ],
   chemistry: [
     'Chào mừng đến Xưởng Phép Thuật Hóa Học! Kéo hóa chất vào ống nghiệm đi nào!',
@@ -33,11 +33,11 @@ const NOVA_QUOTES: Record<string, string[]> = {
     'Sân chơi Vật Lý đây rồi! Xích đu chính là con lắc đơn dao động điều hòa đấy!',
     'Kéo thử thanh trượt biên độ A và tần số góc omega xem sóng uốn lượn thế nào!',
     'Vật lý có mặt ở khắp mọi nơi, từ đu quay đến lực hấp dẫn giữa các hành tinh!',
-    'Thử làm bài trắc nghiệm 5 câu để kiếm thêm ngôi sao tri thức ⭐ nhé!',
+    'Thử làm Thử thách khoa học 6 câu để kiếm thêm ngôi sao tri thức ⭐ nhé!',
   ],
   math: [
-    'Chào bạn đến Khu Vườn Hình Học 3D! Bạn có thể tự tay trồng cây bằng công thức!',
-    'Thử nhập y = ax² xem parabol uốn cong như cầu trượt nước nhé!',
+    'Chào bạn đến khu Hình học không gian! Chọn một đề rồi xoay hình để xem giao tuyến nhé!',
+    'Nét liền là cạnh nhìn thấy, nét đứt là cạnh bị che, giống hệt hình trong sách giáo khoa!',
     'Toán học là ngôn ngữ của vũ trụ, từ tỉ lệ vàng đến mặt phẳng tọa độ Oxy!',
   ],
   ai: [

@@ -7,6 +7,7 @@ import {
   createLabelSprite,
 } from '../utils/threeHelpers';
 import { sound } from '../utils/soundEffects';
+import { emitProgress } from '../utils/progressEvents';
 import {
   calculateHarmonicDisplacement,
   calculateHarmonicPeriod,
@@ -1089,6 +1090,7 @@ export const HarmonicOscillationLesson: React.FC<HarmonicOscillationLessonProps>
               value={amplitudeA}
               onChange={(e) => {
                 setAmplitudeA(parseFloat(e.target.value));
+                emitProgress({ type: 'flag', flag: 'harmonic:amplitude' });
                 sound.playClick();
               }}
               className="w-full accent-orange-400 cursor-pointer h-2 bg-slate-800 rounded-lg appearance-none"
@@ -1117,6 +1119,7 @@ export const HarmonicOscillationLesson: React.FC<HarmonicOscillationLessonProps>
               value={omegaW}
               onChange={(e) => {
                 setOmegaW(parseFloat(e.target.value));
+                emitProgress({ type: 'flag', flag: 'harmonic:omega' });
                 sound.playClick();
               }}
               className="w-full accent-cyan-400 cursor-pointer h-2 bg-slate-800 rounded-lg appearance-none"

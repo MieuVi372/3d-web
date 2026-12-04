@@ -11,9 +11,10 @@
 
   /* Màu môn học / tính năng — khớp với Curriculum190Explorer */
   --color-geo: #7DD3FC;   /* Toán, hình học không gian */
-  --color-phys: #FB923C;  /* Vật lý, AI giải */
+  --color-phys: #FB923C;  /* Vật lý */
   --color-chem: #86EFAC;  /* Hóa học */
-  --color-lib: #FCD34D;   /* Thư viện bài học */
+  --color-lib: #FCD34D;   /* Thư viện bài học, sao thưởng */
+  --color-ai: #C4B5FD;    /* AI giải: nút chính, ô nhập đề */
 
   --animate-fade-in: fade-in 0.22s ease-out both;
 
@@ -37,7 +38,8 @@
     user-select: text;
   }
   :focus-visible {
-    outline: 2px solid var(--color-phys);
+    /* Màu trung tính để nhìn rõ trên mọi nút màu (tím, cam, xanh) */
+    outline: 2px solid #F1F5F9;
     outline-offset: 2px;
   }
 }

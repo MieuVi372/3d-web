@@ -3,14 +3,23 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Navbar, ActiveTab } from './components/Navbar';
 import { AiProblemSolver } from './components/AiProblemSolver';
 import { VirtualChemistryLab } from './components/VirtualChemistryLab';
 import { MathIntersection3D } from './components/MathIntersection3D';
 import { Curriculum190Explorer } from './components/Curriculum190Explorer';
+import { PhysicsZone } from './components/PhysicsZone';
+import { FormulaModal } from './components/FormulaModal';
+import { MissionsModal } from './components/MissionsModal';
+import { QuizModal } from './components/QuizModal';
+import { NovaMascot } from './components/NovaMascot';
 import { sound } from './utils/soundEffects';
-import { Bot, FlaskConical, Box, BookOpen, ArrowLeft } from 'lucide-react';
+import { onProgress } from './utils/progressEvents';
+import { Progress, loadProgress, saveProgress, applyEvent, computeStars, getCompletedMissionIds } from './utils/progress';
+import { INITIAL_MISSIONS, calculateProgressToNextRank, Mission } from './utils/gamification';
+import { QUIZ_QUESTIONS } from './data/formulasData';
+import { Bot, FlaskConical, Box, BookOpen, Atom, ArrowLeft } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 // ---------------------------------------------------------------------------
@@ -63,6 +72,14 @@ interface FeatureLink {
 
 const FEATURE_LINKS: FeatureLink[] = [
   {
+    tab: 'physics',
+    icon: Atom,
+    title: 'Vật lý',
+    description: 'Dao động, từ trường, định luật Ôm và F = m·a với mô hình 3D tự xoay.',
+    iconClass: 'text-phys',
+    titleHoverClass: 'group-hover:text-phys',
+  },
+  {
     tab: 'chem_lab',
     icon: FlaskConical,
     title: 'Thí nghiệm Hóa',
@@ -87,6 +104,18 @@ const FEATURE_LINKS: FeatureLink[] = [
     titleHoverClass: 'group-hover:text-lib',
   },
 ];
+
+/** Nova đổi lời thoại theo màn hình đang mở */
+const NOVA_REALM: Record<ActiveTab, 'hero' | 'math' | 'physics' | 'chemistry' | 'ai' | 'curriculum'> = {
+  home: 'hero',
+  ai: 'ai',
+  physics: 'physics',
+  chem_lab: 'chemistry',
+  intersection: 'math',
+  curriculum: 'curriculum',
+};
+
+const VALID_TABS: ActiveTab[] = ['ai', 'physics', 'chem_lab', 'intersection', 'curriculum'];
 
 // ---------------------------------------------------------------------------
 // Hình minh họa: hình chóp S.ABCD của đề mẫu đầu tiên
@@ -251,6 +280,20 @@ const SubPageHeader: React.FC<{ title: string; accentClass: string; onBack: () =
   </div>
 );
 
+/** Nova là hình 3D chạy liên tục, chỉ bật trên màn hình đủ rộng để không che nội dung điện thoại */
+function useIsWide(): boolean {
+  const query = '(min-width: 768px)';
+  const [wide, setWide] = useState<boolean>(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mql = window.matchMedia(query);
+    const onChange = () => setWide(mql.matches);
+    onChange();
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, []);
+  return wide;
+}
+
 // ---------------------------------------------------------------------------
 // App
 // ---------------------------------------------------------------------------
@@ -261,12 +304,55 @@ export default function App() {
   const [activeAiPrompt, setActiveAiPrompt] = useState<string>('');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
 
+  // Cửa sổ nổi
+  const [missionsOpen, setMissionsOpen] = useState<boolean>(false);
+  const [quizOpen, setQuizOpen] = useState<boolean>(false);
+  const [formulaId, setFormulaId] = useState<string | null>(null);
+
+  // Tiến độ học tập: chỉ lưu sự kiện thô, sao và nhiệm vụ luôn tính lại từ đó (xem utils/progress.ts)
+  const [progress, setProgress] = useState<Progress>(loadProgress);
+  const stars = useMemo(() => computeStars(progress), [progress]);
+  const completedMissionIds = useMemo(() => getCompletedMissionIds(progress), [progress]);
+  const { currentRank } = calculateProgressToNextRank(stars);
+
+  const [toast, setToast] = useState<{ text: string } | null>(null);
+  const [novaAction, setNovaAction] = useState<
+    { type: 'success' | 'mistake' | 'idle' | 'explore'; message?: string } | undefined
+  >(undefined);
+  const prevRef = useRef({ stars, done: completedMissionIds });
+  const isWide = useIsWide();
+
+  // Các màn hình phát sự kiện (xong phản ứng, kéo thanh trượt, trả lời đúng...) qua utils/progressEvents.ts
+  useEffect(() => onProgress((ev) => setProgress((p) => applyEvent(p, ev))), []);
+
+  useEffect(() => {
+    saveProgress(progress);
+  }, [progress]);
+
+  // Có thêm sao thì báo cho người học: thông báo nhỏ (mọi màn hình) và Nova (màn hình rộng)
+  useEffect(() => {
+    const prev = prevRef.current;
+    prevRef.current = { stars, done: completedMissionIds };
+    if (stars <= prev.stars) return;
+    const gained = stars - prev.stars;
+    const newly = INITIAL_MISSIONS.filter((m) => completedMissionIds.includes(m.id) && !prev.done.includes(m.id));
+    const what = newly.length > 0 ? `Hoàn thành nhiệm vụ "${newly[0].title}"` : 'Trả lời đúng';
+    setToast({ text: `${what}: +${gained} ⭐` });
+    setNovaAction({ type: 'success', message: `${what}! Bạn nhận thêm ${gained} ⭐ rồi đó.` });
+  }, [stars, completedMissionIds]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 3500);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
   // Auto-route check via URL params (?tab=ai or ?tab=chem_lab, etc.)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const tabParam = params.get('tab');
-    if (tabParam && ['ai', 'chem_lab', 'intersection', 'curriculum'].includes(tabParam)) {
-      setCurrentTab(tabParam as ActiveTab);
+    const tabParam = params.get('tab') as ActiveTab | null;
+    if (tabParam && VALID_TABS.includes(tabParam)) {
+      setCurrentTab(tabParam);
     }
   }, []);
 
@@ -298,6 +384,13 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  // "Làm ngay" ở một nhiệm vụ: đưa người học tới đúng màn hình để làm
+  const handleSelectMission = (m: Mission) => {
+    handleSelectTab(m.subject === 'chemistry' ? 'chem_lab' : m.subject === 'physics' ? 'physics' : 'curriculum');
+  };
+
+  const openMissions = () => setMissionsOpen(true);
+  const openQuiz = () => setQuizOpen(true);
   const goHome = () => handleSelectTab('home');
 
   return (
@@ -308,6 +401,9 @@ export default function App() {
         onSelectTab={handleSelectTab}
         soundEnabled={soundEnabled}
         onToggleSound={handleToggleSound}
+        starsCount={stars}
+        onOpenMissions={openMissions}
+        onOpenQuiz={openQuiz}
       />
 
       {/* Main Content Area */}
@@ -330,12 +426,43 @@ export default function App() {
                   <p className="text-slate-300 text-sm sm:text-base leading-relaxed max-w-lg">
                     Toán, Lý, Hóa lớp 9–12: AI vẽ hình cho bạn xoay xem, rồi giải thích từng bước bằng chính hình đó.
                   </p>
+
+                  {/* Tiến độ của bạn: bấm để xem nhiệm vụ và bảng xếp hạng */}
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sound.playClick();
+                        openMissions();
+                      }}
+                      className="min-h-10 px-3.5 rounded-full bg-panel border border-lib/30 hover:border-lib/60 text-slate-200 transition-colors flex items-center gap-2 cursor-pointer"
+                    >
+                      <span aria-hidden="true">{currentRank.badge}</span>
+                      <span className="font-semibold">{currentRank.title}</span>
+                      <span className="text-lib font-bold tabular-nums">{stars} ⭐</span>
+                    </button>
+                    <span className="text-slate-400">
+                      {progress.streakDays >= 2
+                        ? `Bạn đã học liên tiếp ${progress.streakDays} ngày`
+                        : 'Học thêm mỗi ngày để tạo chuỗi'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sound.playClick();
+                        openQuiz();
+                      }}
+                      className="min-h-10 px-1 text-ai hover:text-white font-semibold underline-offset-4 hover:underline cursor-pointer"
+                    >
+                      Làm thử thách {QUIZ_QUESTIONS.length} câu
+                    </button>
+                  </div>
                 </div>
 
                 <div className="w-full p-5 sm:p-6 rounded-3xl bg-panel border border-white/10 shadow-2xl shadow-black/30 flex flex-col gap-4">
                   <div className="flex items-center justify-between gap-3">
                     <label htmlFor="home-problem" className="text-sm font-bold text-slate-100 flex items-center gap-2">
-                      <Bot className="w-4 h-4 text-phys" />
+                      <Bot className="w-4 h-4 text-ai" />
                       <span>Đề bài</span>
                     </label>
                     <span className="hidden sm:inline text-[11px] text-slate-400">Ctrl hoặc ⌘ + Enter để gửi</span>
@@ -352,14 +479,14 @@ export default function App() {
                     }}
                     rows={4}
                     placeholder="Dán đề bài vào đây... (Ví dụ: Cho hình chóp S.ABCD có đáy ABCD là hình bình hành. Gọi M là trung điểm SC. Tìm giao tuyến của (ABM) và (SBD)...)"
-                    className="w-full bg-ink text-white placeholder-slate-500 rounded-2xl p-4 text-sm border border-white/10 focus:outline-none focus:border-phys focus:ring-1 focus:ring-phys transition resize-none leading-relaxed"
+                    className="w-full bg-ink text-white placeholder-slate-500 rounded-2xl p-4 text-sm border border-white/10 focus:outline-none focus:border-ai focus:ring-1 focus:ring-ai transition resize-none leading-relaxed"
                   />
 
                   <button
                     type="button"
                     onClick={handleSolveFromHome}
                     disabled={!homeInputText.trim()}
-                    className="h-12 w-full rounded-2xl bg-phys hover:bg-orange-400 text-slate-950 font-extrabold text-sm transition flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-phys/25 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="h-12 w-full rounded-2xl bg-ai hover:bg-violet-300 text-slate-950 font-extrabold text-sm transition flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-ai/25 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <Bot className="w-5 h-5" />
                     <span>Vẽ 3D và giải</span>
@@ -397,17 +524,17 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => handleSelectSample(SAMPLE_PROBLEMS[0].prompt)}
-                    className="min-h-10 px-4 rounded-full border border-phys/40 text-phys hover:bg-phys/10 text-xs font-semibold transition-colors cursor-pointer"
+                    className="min-h-10 px-4 rounded-full border border-ai/40 text-ai hover:bg-ai/10 text-xs font-semibold transition-colors cursor-pointer"
                   >
                     Xem lời giải đề này
                   </button>
                 </figcaption>
               </figure>
 
-              {/* Lối tắt tới 3 tính năng còn lại */}
+              {/* Lối tắt tới các tính năng còn lại */}
               <nav
                 aria-label="Lối tắt tính năng"
-                className="lg:col-span-2 grid grid-cols-1 md:grid-cols-3 border-t border-white/10"
+                className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border-t border-white/10 divide-y divide-white/10 sm:divide-y-0 lg:divide-x"
               >
                 {FEATURE_LINKS.map(({ tab, icon: Icon, title, description, iconClass, titleHoverClass }) => (
                   <button
@@ -417,7 +544,7 @@ export default function App() {
                       sound.playClick();
                       handleSelectTab(tab);
                     }}
-                    className="group text-left p-5 flex items-start gap-4 cursor-pointer hover:bg-white/[0.03] transition-colors border-b border-white/10 last:border-b-0 md:border-b-0 md:border-l md:first:border-l-0"
+                    className="group text-left p-5 flex items-start gap-4 cursor-pointer hover:bg-white/[0.03] transition-colors"
                   >
                     <Icon className={`w-6 h-6 shrink-0 mt-0.5 ${iconClass}`} />
                     <span className="flex flex-col gap-1">
@@ -436,8 +563,18 @@ export default function App() {
         {/* ===================================================================== */}
         {currentTab === 'ai' && (
           <section className="flex flex-col gap-4 animate-fade-in w-full">
-            <SubPageHeader title="AI vẽ 3D và viết lời giải" accentClass="text-phys" onBack={goHome} />
+            <SubPageHeader title="AI vẽ 3D và viết lời giải" accentClass="text-ai" onBack={goHome} />
             <AiProblemSolver initialPrompt={activeAiPrompt} />
+          </section>
+        )}
+
+        {/* ===================================================================== */}
+        {/* TÍNH NĂNG: VẬT LÝ (dao động, từ trường, điện, cơ học) */}
+        {/* ===================================================================== */}
+        {currentTab === 'physics' && (
+          <section className="flex flex-col gap-4 animate-fade-in w-full">
+            <SubPageHeader title="Vật lý 3D" accentClass="text-phys" onBack={goHome} />
+            <PhysicsZone onOpenFormula={setFormulaId} />
           </section>
         )}
 
@@ -476,6 +613,43 @@ export default function App() {
       <footer className="border-t border-white/10 bg-ink py-5 px-4 text-center text-xs text-slate-500">
         <p>EduVerse 3D. Nền tảng học Toán, Lý, Hóa 3D lớp 9–12, chuẩn 8 Quy tắc vàng 3D.</p>
       </footer>
+
+      {/* Cửa sổ nổi: chỉ mount khi mở để mỗi lần mở đều bắt đầu từ trạng thái mới */}
+      {formulaId && <FormulaModal key={formulaId} formulaId={formulaId} onClose={() => setFormulaId(null)} />}
+      {missionsOpen && (
+        <MissionsModal
+          isOpen
+          onClose={() => setMissionsOpen(false)}
+          starsCount={stars}
+          onSelectMission={handleSelectMission}
+          completedMissionIds={completedMissionIds}
+          streakDays={progress.streakDays}
+        />
+      )}
+      {quizOpen && <QuizModal isOpen onClose={() => setQuizOpen(false)} />}
+
+      {/* Linh vật Nova (màn hình rộng) */}
+      {isWide && (
+        <NovaMascot
+          currentRealm={NOVA_REALM[currentTab]}
+          starsCount={stars}
+          lastAction={novaAction}
+          onOpenMissions={openMissions}
+        />
+      )}
+
+      {/* Thông báo nhận sao (mọi kích thước màn hình) */}
+      <div
+        role="status"
+        aria-live="polite"
+        className="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-[60] max-w-[90vw]"
+      >
+        {toast && (
+          <div className="animate-fade-in px-4 py-2.5 rounded-2xl bg-panel border border-lib/40 text-sm text-white shadow-2xl text-center">
+            {toast.text}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
