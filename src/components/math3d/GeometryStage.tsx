@@ -605,9 +605,22 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
       lastInteract = Date.now();
     };
 
+    let lerpReset: { active: boolean; elapsed: number; yaw: number; pitch: number; dist: number } = {
+      active: false,
+      elapsed: 0,
+      yaw: 0.45,
+      pitch: 0.32,
+      dist: 6.8,
+    };
+
     const onDblClick = () => {
-      camStateRef.current = { yaw: 0.45, pitch: 0.32, dist: 6.8 };
-      updateCam();
+      lerpReset = {
+        active: true,
+        elapsed: 0,
+        yaw: camStateRef.current.yaw,
+        pitch: camStateRef.current.pitch,
+        dist: camStateRef.current.dist,
+      };
     };
 
     const onResize = () => {
@@ -635,7 +648,16 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
       const t = clock.getElapsedTime();
       const cur = propsRef.current;
 
-      if (cur.autoRotate && !isOrbitDragging && !draggingPointId && Date.now() - lastInteract > 2500) {
+      if (lerpReset.active) {
+        lerpReset.elapsed = Math.min(0.5, lerpReset.elapsed + dt);
+        const k = lerpReset.elapsed / 0.5;
+        const ease = 1 - Math.pow(1 - k, 3);
+        camStateRef.current.yaw = lerpReset.yaw + (0.45 - lerpReset.yaw) * ease;
+        camStateRef.current.pitch = lerpReset.pitch + (0.32 - lerpReset.pitch) * ease;
+        camStateRef.current.dist = lerpReset.dist + (6.8 - lerpReset.dist) * ease;
+        updateCam();
+        if (k >= 1) lerpReset.active = false;
+      } else if (cur.autoRotate && !isOrbitDragging && !draggingPointId && Date.now() - lastInteract > 2500) {
         camStateRef.current.yaw += dt * ((15 * Math.PI) / 180); // Exact 15 deg/s idle rotation
         updateCam();
       }

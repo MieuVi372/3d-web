@@ -289,6 +289,15 @@ export const MathIntersection3D: React.FC = () => {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         handleRedo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        try {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(drawDoc));
+          sound.playSuccess();
+          setDrawNotice('Đã lưu hình vẽ vào localStorage (Ctrl+S).');
+        } catch {
+          // ignore
+        }
       } else if (e.key === 'Escape') {
         setSelectedVertexIds([]);
         setActiveTool('smart');
@@ -296,7 +305,7 @@ export const MathIntersection3D: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [subMode, handleUndo, handleRedo]);
+  }, [subMode, handleUndo, handleRedo, drawDoc]);
 
   useEffect(() => {
     if (subMode !== 'draw' && subMode !== 'menelaus') setSelectedVertexIds([]);

@@ -3,24 +3,35 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { Navbar, ActiveTab } from './components/Navbar';
-import { AiProblemSolver } from './components/AiProblemSolver';
-import { VirtualChemistryLab } from './components/VirtualChemistryLab';
-import { MathIntersection3D } from './components/MathIntersection3D';
-import { Curriculum190Explorer } from './components/Curriculum190Explorer';
 import { sound } from './utils/soundEffects';
-import { Bot, FlaskConical, Box, BookOpen, Sparkles, ArrowRight, CornerDownLeft } from 'lucide-react';
+import { Bot, FlaskConical, Box, BookOpen, ArrowRight } from 'lucide-react';
+
+// Lazy load heavy 3D modules for < 1.5s Home load and clean code splitting
+const loadAiSolver = () => import('./components/AiProblemSolver').then((m) => ({ default: m.AiProblemSolver }));
+const loadChemLab = () => import('./components/VirtualChemistryLab').then((m) => ({ default: m.VirtualChemistryLab }));
+const loadMathIntersection = () =>
+  import('./components/MathIntersection3D').then((m) => ({ default: m.MathIntersection3D }));
+const loadCurriculum190 = () =>
+  import('./components/Curriculum190Explorer').then((m) => ({ default: m.Curriculum190Explorer }));
+
+const AiProblemSolver = lazy(loadAiSolver);
+const VirtualChemistryLab = lazy(loadChemLab);
+const MathIntersection3D = lazy(loadMathIntersection);
+const Curriculum190Explorer = lazy(loadCurriculum190);
+
+const ModuleSkeleton: React.FC = () => (
+  <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-5 animate-pulse">
+    <div className="lg:col-span-5 h-72 rounded-2xl bg-[#1E293B] border border-white/10" />
+    <div className="lg:col-span-7 h-96 rounded-2xl bg-[#1E293B] border border-white/10" />
+  </div>
+);
 
 export default function App() {
   const [currentTab, setCurrentTab] = useState<ActiveTab>('home');
-  const [homeInputText, setHomeInputText] = useState<string>(
-    'Cho hình chóp S.ABCD có đáy ABCD là hình bình hành. Gọi M là trung điểm SC. Tìm giao tuyến của (ABM) và (SBD).'
-  );
-  const [activeAiPrompt, setActiveAiPrompt] = useState<string>('');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
 
-  // Auto-route check via URL params (?tab=ai or ?tab=chem_lab, etc.)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get('tab');
@@ -41,25 +52,55 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleSolveFromHome = () => {
-    if (!homeInputText.trim()) return;
-    sound.playSpark();
-    setActiveAiPrompt(homeInputText.trim());
-    setCurrentTab('ai');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const handleSelectSample = (prompt: string) => {
-    sound.playClick();
-    setHomeInputText(prompt);
-    setActiveAiPrompt(prompt);
-    setCurrentTab('ai');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  const HOME_FEATURES = [
+    {
+      tab: 'ai' as const,
+      prefetch: loadAiSolver,
+      badge: 'Bước 1 → 5 Gia Sư 3D',
+      title: '🤖 AI GIẢI BÀI TẬP',
+      subtitle: 'Nhập đề hoặc tải ảnh → AI tóm tắt 3 dòng → dựng 3D → giải từng bước dễ hiểu.',
+      borderClass: 'border-[#FB923C]/40 hover:border-[#FB923C]',
+      accentText: 'text-[#FB923C]',
+      btnBg: 'bg-[#FB923C] text-slate-950',
+      icon: <Bot className="w-6 h-6 text-[#FB923C]" />,
+    },
+    {
+      tab: 'chem_lab' as const,
+      prefetch: loadChemLab,
+      badge: '12 Hóa Chất • 5 Hiệu Ứng',
+      title: '🧪 THÍ NGHIỆM HÓA',
+      subtitle: 'Kéo chất vào ống nghiệm 4 lớp → AI tự nhận phản ứng, sủi bọt, kết tủa & ghi sổ tay.',
+      borderClass: 'border-[#86EFAC]/40 hover:border-[#86EFAC]',
+      accentText: 'text-[#86EFAC]',
+      btnBg: 'bg-[#86EFAC] text-slate-950',
+      icon: <FlaskConical className="w-6 h-6 text-[#86EFAC]" />,
+    },
+    {
+      tab: 'intersection' as const,
+      prefetch: loadMathIntersection,
+      badge: 'Nền Trắng • Vẽ Tay • Menelaus',
+      title: '📐 TOÁN HÌNH 3D',
+      subtitle: 'Vẽ tay, AI dựng 4 khối, tự đánh dấu vuông góc & trung trực, chiếu phẳng Menelaus 2D.',
+      borderClass: 'border-[#7DD3FC]/40 hover:border-[#7DD3FC]',
+      accentText: 'text-[#7DD3FC]',
+      btnBg: 'bg-[#7DD3FC] text-slate-950',
+      icon: <Box className="w-6 h-6 text-[#7DD3FC]" />,
+    },
+    {
+      tab: 'curriculum' as const,
+      prefetch: loadCurriculum190,
+      badge: 'Toán 60 • Lý 70 • Hóa 60',
+      title: '📚 THƯ VIỆN 190 BÀI',
+      subtitle: '190 mô hình 3D tự xoay 15°/giây phân theo Lớp 9-12 kèm thanh trượt tham số thực.',
+      borderClass: 'border-amber-400/40 hover:border-amber-400',
+      accentText: 'text-amber-300',
+      btnBg: 'bg-amber-300 text-slate-950',
+      icon: <BookOpen className="w-6 h-6 text-amber-300" />,
+    },
+  ];
 
   return (
     <div className="min-h-screen bg-[#0F172A] text-[#F1F5F9] flex flex-col selection:bg-[#FB923C] selection:text-slate-950 font-sans">
-      {/* Top Navbar */}
       <Navbar
         currentTab={currentTab}
         onSelectTab={handleSelectTab}
@@ -67,154 +108,63 @@ export default function App() {
         onToggleSound={handleToggleSound}
       />
 
-      {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 lg:px-8 py-6 pb-16 flex flex-col">
-        {/* ========================================================================= */}
-        {/* 1. TRANG CHỦ BỐ CỤC (1 MÀN HÌNH GỌN GÀNG) */}
-        {/* ========================================================================= */}
+        {/* TRANG CHỦ TỐI GIẢN — 4 NÚT LỚN DẪN VÀO 4 TÍNH NĂNG */}
         {currentTab === 'home' && (
-          <section className="flex-1 flex flex-col items-center justify-center my-auto py-6 sm:py-10 max-w-4xl mx-auto w-full animate-fade-in gap-8">
-            {/* Header Brand */}
-            <div className="flex flex-col items-center text-center gap-2">
-              <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-cyan-500 via-blue-600 to-[#FB923C] p-0.5 shadow-xl shadow-[#FB923C]/20 flex items-center justify-center mb-1">
-                <div className="w-full h-full bg-[#0F172A] rounded-[14px] flex items-center justify-center text-2xl font-black text-white">
-                  3D
-                </div>
+          <section className="flex-1 flex flex-col items-center justify-center my-auto py-8 sm:py-12 max-w-4xl mx-auto w-full gap-8">
+            <div className="flex flex-col items-center text-center gap-2.5">
+              <div className="w-14 h-14 rounded-2xl bg-[#1E293B] border border-white/10 shadow-md flex items-center justify-center text-2xl font-black text-white">
+                3D
               </div>
               <h1 className="text-3xl sm:text-4xl md:text-5xl font-black tracking-tight text-white">
                 EDUVERSE 3D
               </h1>
               <p className="text-slate-300 text-xs sm:text-sm max-w-xl leading-relaxed">
-                Nền tảng học Toán • Lý • Hóa bằng hình học & mô phỏng 3D trực quan dành cho học sinh Lớp 9 - 12
+                "Không dạy bằng công thức khô khan — dạy bằng trải nghiệm trực quan." • Dành cho học sinh Lớp 9–12
               </p>
             </div>
 
-            {/* Ô Nhập Đề Lớn Ở Giữa */}
-            <div className="w-full p-6 sm:p-8 rounded-3xl bg-[#1E293B] border border-white/10 shadow-2xl flex flex-col gap-4">
-              <div className="flex items-center justify-between">
-                <label className="text-xs sm:text-sm font-bold text-slate-200 flex items-center gap-2">
-                  <Bot className="w-4 h-4 text-[#FB923C]" />
-                  <span>Dán hoặc gõ đề bài cần giải:</span>
-                </label>
-                <span className="text-[11px] text-slate-400">Toán • Lý • Hóa (Lớp 9-12)</span>
-              </div>
-
-              <div className="relative">
-                <textarea
-                  value={homeInputText}
-                  onChange={(e) => setHomeInputText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                      handleSolveFromHome();
-                    }
+            {/* 4 Big Primary Feature Cards (2x2 Grid) */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
+              {HOME_FEATURES.map((feat) => (
+                <button
+                  key={feat.tab}
+                  onMouseEnter={() => {
+                    void feat.prefetch();
                   }}
-                  rows={4}
-                  placeholder="Dán đề bài vào đây... (Ví dụ: Cho hình chóp S.ABCD có đáy ABCD là hình bình hành. Gọi M là trung điểm SC. Tìm giao tuyến của (ABM) và (SBD)...)"
-                  className="w-full bg-[#0F172A] text-white placeholder-slate-400 rounded-xl p-4 text-xs sm:text-sm border border-white/10 focus:outline-none focus:border-[#FB923C] focus:ring-1 focus:ring-[#FB923C] transition resize-none leading-relaxed"
-                />
-              </div>
-
-              {/* Nút [🤖 AI GIẢI] */}
-              <button
-                onClick={handleSolveFromHome}
-                disabled={!homeInputText.trim()}
-                className="h-11 w-full rounded-xl bg-[#FB923C] hover:bg-orange-400 text-slate-950 font-extrabold text-sm transition flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-[#FB923C]/25 active:scale-95 disabled:opacity-50"
-              >
-                <Bot className="w-5 h-5" />
-                <span>🤖 AI GIẢI 3D NGAY</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-
-              {/* Chip Đề Bài Mẫu Chuẩn */}
-              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/5">
-                <span className="text-xs text-slate-400 font-medium">Gợi ý đề nhanh:</span>
-                {[
-                  {
-                    label: '📐 Hình chóp S.ABCD',
-                    grade: 'Toán 11',
-                    prompt: 'Cho hình chóp S.ABCD có đáy ABCD là hình bình hành. Gọi M là trung điểm SC. Tìm giao tuyến của (ABM) và (SBD).',
-                  },
-                  {
-                    label: '⚡ Con lắc lò xo',
-                    grade: 'Lý 12',
-                    prompt: 'Một con lắc lò xo dao động với A = 5cm, ω = 2π rad/s, φ = π/3 rad, viết phương trình dao động x(t) và tính vận tốc cực đại.',
-                  },
-                  {
-                    label: '📊 Parabol y = ax²',
-                    grade: 'Toán 9-10',
-                    prompt: 'Cho hàm số bậc hai y = x² - 4x + 3. Xác định tọa độ đỉnh I, trục đối xứng và bảng biến thiên.',
-                  },
-                  {
-                    label: '🧪 Phản ứng H₂O',
-                    grade: 'Hóa 10',
-                    prompt: 'Cân bằng phương trình phản ứng đốt cháy khí Hydro trong khí Oxy tạo thành nước: H2 + O2 -> H2O.',
-                  },
-                ].map((item, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() => handleSelectSample(item.prompt)}
-                    className="px-3 py-1.5 rounded-xl bg-[#0F172A] hover:bg-white/10 border border-white/5 hover:border-[#FB923C]/40 text-xs text-slate-300 hover:text-white transition active:scale-95 flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <span>{item.label}</span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-cyan-950/90 text-cyan-300 font-mono">
-                      {item.grade}
+                  onClick={() => {
+                    sound.playClick();
+                    handleSelectTab(feat.tab);
+                  }}
+                  className={`text-left p-6 rounded-2xl bg-[#1E293B] hover:bg-slate-800/90 border ${feat.borderClass} transition flex flex-col justify-between gap-4 min-h-[168px] shadow-[0_2px_8px_rgba(0,0,0,0.06)] active:scale-[0.99] cursor-pointer group`}
+                >
+                  <div className="flex items-start justify-between gap-3 w-full">
+                    <div className="w-12 h-12 rounded-xl bg-[#0F172A] border border-white/10 flex items-center justify-center shrink-0">
+                      {feat.icon}
+                    </div>
+                    <span className={`text-[11px] font-mono font-semibold px-2.5 py-1 rounded-full bg-[#0F172A] border border-white/10 ${feat.accentText}`}>
+                      {feat.badge}
                     </span>
-                  </button>
-                ))}
-              </div>
-            </div>
+                  </div>
 
-            {/* Dòng "Hoặc chọn:" với 3 nút chức năng trực tiếp */}
-            <div className="w-full flex flex-col items-center gap-3">
-              <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                Hoặc chọn tính năng trực tiếp:
-              </span>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full">
-                {/* 1. Thí nghiệm Hóa */}
-                <button
-                  onClick={() => {
-                    sound.playClick();
-                    handleSelectTab('chem_lab');
-                  }}
-                  className="h-11 px-4 rounded-xl bg-[#1E293B] hover:bg-slate-800 border border-[#86EFAC]/30 text-[#86EFAC] font-bold text-xs sm:text-sm transition flex items-center justify-center gap-2 cursor-pointer shadow-md active:scale-95"
-                >
-                  <FlaskConical className="w-4 h-4 text-[#86EFAC]" />
-                  <span>🧪 Thí Nghiệm Hóa</span>
+                  <div className="space-y-1.5">
+                    <h2 className={`text-lg font-extrabold tracking-tight ${feat.accentText} flex items-center justify-between`}>
+                      <span>{feat.title}</span>
+                      <ArrowRight className="w-4 h-4 opacity-70 group-hover:translate-x-1 transition-transform" />
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                      {feat.subtitle}
+                    </p>
+                  </div>
                 </button>
-
-                {/* 2. Giao Tuyến */}
-                <button
-                  onClick={() => {
-                    sound.playClick();
-                    handleSelectTab('intersection');
-                  }}
-                  className="h-11 px-4 rounded-xl bg-[#1E293B] hover:bg-slate-800 border border-[#7DD3FC]/30 text-[#7DD3FC] font-bold text-xs sm:text-sm transition flex items-center justify-center gap-2 cursor-pointer shadow-md active:scale-95"
-                >
-                  <Box className="w-4 h-4 text-[#7DD3FC]" />
-                  <span>📐 Giao Tuyến</span>
-                </button>
-
-                {/* 3. Thư viện bài học */}
-                <button
-                  onClick={() => {
-                    sound.playClick();
-                    handleSelectTab('curriculum');
-                  }}
-                  className="h-11 px-4 rounded-xl bg-[#1E293B] hover:bg-slate-800 border border-amber-400/30 text-amber-300 font-bold text-xs sm:text-sm transition flex items-center justify-center gap-2 cursor-pointer shadow-md active:scale-95"
-                >
-                  <BookOpen className="w-4 h-4 text-amber-300" />
-                  <span>📚 Thư Viện Bài Học</span>
-                </button>
-              </div>
+              ))}
             </div>
           </section>
         )}
 
-        {/* ========================================================================= */}
-        {/* TÍNH NĂNG 1: NHẬP ĐỀ → AI VẼ 3D + GIẢI */}
-        {/* ========================================================================= */}
+        {/* TÍNH NĂNG 1: AI GIẢI BÀI TẬP */}
         {currentTab === 'ai' && (
-          <section className="flex flex-col gap-4 animate-fade-in w-full">
+          <section className="flex flex-col gap-4 w-full">
             <div className="flex items-center justify-between text-xs text-slate-400">
               <button
                 onClick={() => handleSelectTab('home')}
@@ -222,17 +172,17 @@ export default function App() {
               >
                 <span>← Về trang chủ</span>
               </button>
-              <span className="text-[#FB923C] font-semibold">Tính năng 1: AI Vẽ 3D & Viết Giải</span>
+              <span className="text-[#FB923C] font-semibold">Tính năng 1: AI Giải Bài Tập 3D</span>
             </div>
-            <AiProblemSolver initialPrompt={activeAiPrompt} />
+            <Suspense fallback={<ModuleSkeleton />}>
+              <AiProblemSolver />
+            </Suspense>
           </section>
         )}
 
-        {/* ========================================================================= */}
         {/* TÍNH NĂNG 2: PHÒNG THÍ NGHIỆM HÓA */}
-        {/* ========================================================================= */}
         {currentTab === 'chem_lab' && (
-          <section className="flex flex-col gap-4 animate-fade-in w-full">
+          <section className="flex flex-col gap-4 w-full">
             <div className="flex items-center justify-between text-xs text-slate-400">
               <button
                 onClick={() => handleSelectTab('home')}
@@ -242,15 +192,15 @@ export default function App() {
               </button>
               <span className="text-[#86EFAC] font-semibold">Tính năng 2: Phòng Thí Nghiệm Hóa Học 3D</span>
             </div>
-            <VirtualChemistryLab />
+            <Suspense fallback={<ModuleSkeleton />}>
+              <VirtualChemistryLab />
+            </Suspense>
           </section>
         )}
 
-        {/* ========================================================================= */}
-        {/* TÍNH NĂNG 3: GIAO TUYẾN */}
-        {/* ========================================================================= */}
+        {/* TÍNH NĂNG 3: TOÁN HÌNH 3D */}
         {currentTab === 'intersection' && (
-          <section className="flex flex-col gap-4 animate-fade-in w-full">
+          <section className="flex flex-col gap-4 w-full">
             <div className="flex items-center justify-between text-xs text-slate-400">
               <button
                 onClick={() => handleSelectTab('home')}
@@ -258,17 +208,17 @@ export default function App() {
               >
                 <span>← Về trang chủ</span>
               </button>
-              <span className="text-[#7DD3FC] font-semibold">Tính năng 3: Giao Tuyến & Hình Học Không Gian</span>
+              <span className="text-[#7DD3FC] font-semibold">Tính năng 3: Toán Hình 3D (Nền Trắng)</span>
             </div>
-            <MathIntersection3D />
+            <Suspense fallback={<ModuleSkeleton />}>
+              <MathIntersection3D />
+            </Suspense>
           </section>
         )}
 
-        {/* ========================================================================= */}
-        {/* TÍNH NĂNG 4: THƯ VIỆN BÀI 3D (190 BÀI) */}
-        {/* ========================================================================= */}
+        {/* TÍNH NĂNG 4: THƯ VIỆN BÀI HỌC */}
         {currentTab === 'curriculum' && (
-          <section className="flex flex-col gap-4 animate-fade-in w-full">
+          <section className="flex flex-col gap-4 w-full">
             <div className="flex items-center justify-between text-xs text-slate-400">
               <button
                 onClick={() => handleSelectTab('home')}
@@ -278,17 +228,12 @@ export default function App() {
               </button>
               <span className="text-amber-300 font-semibold">Tính năng 4: Thư Viện 190 Bài Học 3D</span>
             </div>
-            <Curriculum190Explorer />
+            <Suspense fallback={<ModuleSkeleton />}>
+              <Curriculum190Explorer />
+            </Suspense>
           </section>
         )}
       </main>
-
-      {/* Clean Minimalist Footer */}
-      <footer className="border-t border-white/10 bg-[#0F172A] py-5 px-4 text-center text-xs text-slate-500">
-        <p>
-          EDUVERSE 3D • Nền tảng học Toán Lý Hóa 3D Lớp 9 - 12 • Chuẩn 8 Quy Tắc Vàng 3D
-        </p>
-      </footer>
     </div>
   );
 }

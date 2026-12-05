@@ -5,34 +5,62 @@ import { sound } from '../utils/soundEffects';
 import { Sparkles, Layers, ChevronRight, X } from 'lucide-react';
 
 export const Curriculum190Explorer: React.FC = () => {
-  // Grades selected for each subject column
+  // Grades + Chapters selected for each subject column
   const [mathGrade, setMathGrade] = useState<9 | 10 | 11 | 12>(10);
   const [physicsGrade, setPhysicsGrade] = useState<9 | 10 | 11 | 12>(12);
   const [chemistryGrade, setChemistryGrade] = useState<9 | 10 | 11 | 12>(11);
+  const [mathChapter, setMathChapter] = useState<string>('all');
+  const [physicsChapter, setPhysicsChapter] = useState<string>('all');
+  const [chemistryChapter, setChemistryChapter] = useState<string>('all');
 
   // Active lesson to view in 3D
   const [activeLesson, setActiveLesson] = useState<Lesson3D | null>(() => CURRICULUM_190_LESSONS[0]);
 
-  // Math lessons by grade
-  const mathLessons = useMemo(() => {
-    return CURRICULUM_190_LESSONS.filter(
-      (l) => l.subject === 'math' && l.grade === mathGrade
-    );
-  }, [mathGrade]);
+  // Math lessons by grade + chapter
+  const mathGradeLessons = useMemo(
+    () => CURRICULUM_190_LESSONS.filter((l) => l.subject === 'math' && l.grade === mathGrade),
+    [mathGrade]
+  );
+  const mathChapters = useMemo(
+    () => Array.from(new Set(mathGradeLessons.map((l) => l.chapter))),
+    [mathGradeLessons]
+  );
+  const mathLessons = useMemo(
+    () => (mathChapter === 'all' ? mathGradeLessons : mathGradeLessons.filter((l) => l.chapter === mathChapter)),
+    [mathGradeLessons, mathChapter]
+  );
 
-  // Physics lessons by grade
-  const physicsLessons = useMemo(() => {
-    return CURRICULUM_190_LESSONS.filter(
-      (l) => l.subject === 'physics' && l.grade === physicsGrade
-    );
-  }, [physicsGrade]);
+  // Physics lessons by grade + chapter
+  const physicsGradeLessons = useMemo(
+    () => CURRICULUM_190_LESSONS.filter((l) => l.subject === 'physics' && l.grade === physicsGrade),
+    [physicsGrade]
+  );
+  const physicsChapters = useMemo(
+    () => Array.from(new Set(physicsGradeLessons.map((l) => l.chapter))),
+    [physicsGradeLessons]
+  );
+  const physicsLessons = useMemo(
+    () =>
+      physicsChapter === 'all' ? physicsGradeLessons : physicsGradeLessons.filter((l) => l.chapter === physicsChapter),
+    [physicsGradeLessons, physicsChapter]
+  );
 
-  // Chemistry lessons by grade
-  const chemistryLessons = useMemo(() => {
-    return CURRICULUM_190_LESSONS.filter(
-      (l) => l.subject === 'chemistry' && l.grade === chemistryGrade
-    );
-  }, [chemistryGrade]);
+  // Chemistry lessons by grade + chapter
+  const chemistryGradeLessons = useMemo(
+    () => CURRICULUM_190_LESSONS.filter((l) => l.subject === 'chemistry' && l.grade === chemistryGrade),
+    [chemistryGrade]
+  );
+  const chemistryChapters = useMemo(
+    () => Array.from(new Set(chemistryGradeLessons.map((l) => l.chapter))),
+    [chemistryGradeLessons]
+  );
+  const chemistryLessons = useMemo(
+    () =>
+      chemistryChapter === 'all'
+        ? chemistryGradeLessons
+        : chemistryGradeLessons.filter((l) => l.chapter === chemistryChapter),
+    [chemistryGradeLessons, chemistryChapter]
+  );
 
   const handleSelectLesson = (lesson: Lesson3D) => {
     sound.playClick();
@@ -78,6 +106,7 @@ export const Curriculum190Explorer: React.FC = () => {
                 onClick={() => {
                   sound.playClick();
                   setMathGrade(gr);
+                  setMathChapter('all');
                 }}
                 className={`h-9 rounded-lg text-xs font-bold transition cursor-pointer ${
                   mathGrade === gr
@@ -89,6 +118,19 @@ export const Curriculum190Explorer: React.FC = () => {
               </button>
             ))}
           </div>
+
+          <select
+            value={mathChapter}
+            onChange={(e) => setMathChapter(e.target.value)}
+            className="w-full bg-[#0F172A] border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-[#7DD3FC]"
+          >
+            <option value="all">Tất cả chương ({mathGradeLessons.length} bài)</option>
+            {mathChapters.map((ch) => (
+              <option key={ch} value={ch}>
+                {ch}
+              </option>
+            ))}
+          </select>
 
           {/* Danh sách bài học của lớp */}
           <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
@@ -146,6 +188,7 @@ export const Curriculum190Explorer: React.FC = () => {
                 onClick={() => {
                   sound.playClick();
                   setPhysicsGrade(gr);
+                  setPhysicsChapter('all');
                 }}
                 className={`h-9 rounded-lg text-xs font-bold transition cursor-pointer ${
                   physicsGrade === gr
@@ -157,6 +200,19 @@ export const Curriculum190Explorer: React.FC = () => {
               </button>
             ))}
           </div>
+
+          <select
+            value={physicsChapter}
+            onChange={(e) => setPhysicsChapter(e.target.value)}
+            className="w-full bg-[#0F172A] border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-[#FB923C]"
+          >
+            <option value="all">Tất cả chương ({physicsGradeLessons.length} bài)</option>
+            {physicsChapters.map((ch) => (
+              <option key={ch} value={ch}>
+                {ch}
+              </option>
+            ))}
+          </select>
 
           {/* Danh sách bài học của lớp */}
           <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
@@ -214,6 +270,7 @@ export const Curriculum190Explorer: React.FC = () => {
                 onClick={() => {
                   sound.playClick();
                   setChemistryGrade(gr);
+                  setChemistryChapter('all');
                 }}
                 className={`h-9 rounded-lg text-xs font-bold transition cursor-pointer ${
                   chemistryGrade === gr
@@ -225,6 +282,19 @@ export const Curriculum190Explorer: React.FC = () => {
               </button>
             ))}
           </div>
+
+          <select
+            value={chemistryChapter}
+            onChange={(e) => setChemistryChapter(e.target.value)}
+            className="w-full bg-[#0F172A] border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-[#86EFAC]"
+          >
+            <option value="all">Tất cả chương ({chemistryGradeLessons.length} bài)</option>
+            {chemistryChapters.map((ch) => (
+              <option key={ch} value={ch}>
+                {ch}
+              </option>
+            ))}
+          </select>
 
           {/* Danh sách bài học của lớp */}
           <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">

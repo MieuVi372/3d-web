@@ -49,7 +49,9 @@ export const AiProblemSolver: React.FC<AiProblemSolverProps> = ({ onGoToFullLess
   // 'input' = Trang 1: Nhap de
   // 'confirm' = Trang 2: AI doc hieu de & xac nhan
   // 'solution' = Trang 3: 3D + Giai chi tiet
-  const [solverPage, setSolverPage] = useState<'input' | 'confirm' | 'solution'>('solution');
+  const [solverPage, setSolverPage] = useState<'input' | 'confirm' | 'solution'>(
+    initialPrompt ? 'confirm' : 'input'
+  );
 
   const [inputText, setInputText] = useState<string>(
     initialPrompt || 'Cho hình chóp S.ABCD có đáy ABCD là hình bình hành. Gọi M là trung điểm SC. Tìm giao tuyến của (ABM) và (SBD).'
@@ -92,28 +94,47 @@ export const AiProblemSolver: React.FC<AiProblemSolverProps> = ({ onGoToFullLess
   // Voice recognition simulation
   const [isListening, setIsListening] = useState<boolean>(false);
 
-  // Step 1 -> Step 2: Trigger AI Analysis
+  const [uploadedImgName, setUploadedImgName] = useState<string | null>(null);
+  const [solverNotice, setSolverNotice] = useState<string | null>(null);
+
+  // Step 1 -> Step 2: Trigger AI Analysis with 10s Timeout Guard
   const handleAnalyzeProblem = () => {
     if (!inputText.trim()) return;
     sound.playWhoosh();
+    setSolverNotice(null);
     setIsLoading(true);
     setLoadingStep('🔍 Đang đọc hiểu câu chữ & cấu trúc đề bài tiếng Việt...');
 
-    setTimeout(() => {
-      setLoadingStep('🧠 Nhận diện dạng toán không gian / đại số & trích xuất giả thiết...');
-    }, 900);
+    let settled = false;
+    const timeoutGuard = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        setIsLoading(false);
+        setSolverNotice('🤖 AI đang bận một chút (>10s) — mình mở nhanh bản tóm tắt chuẩn từ dữ liệu cục bộ để bạn học tiếp nhé!');
+        const parsed = parseToTutorProblem(inputText);
+        setTutorProblem(parsed);
+        setSolverPage('confirm');
+      }
+    }, 10000);
 
     setTimeout(() => {
-      setLoadingStep('✨ Hoàn thành đọc hiểu! Đang tạo bản tóm tắt xác nhận...');
-    }, 1800);
+      if (!settled) setLoadingStep('🧠 Nhận diện dạng toán không gian / đại số & trích xuất giả thiết...');
+    }, 650);
 
     setTimeout(() => {
+      if (!settled) setLoadingStep('✨ Hoàn thành đọc hiểu! Đang tạo bản tóm tắt xác nhận...');
+    }, 1300);
+
+    setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeoutGuard);
       const parsed = parseToTutorProblem(inputText);
       setTutorProblem(parsed);
       setIsLoading(false);
       setSolverPage('confirm'); // Move to Page 2
       sound.playSuccess();
-    }, 2400);
+    }, 1800);
   };
 
   // Step 2 -> Step 3: Student Confirms AI understood correctly
@@ -380,6 +401,78 @@ export const AiProblemSolver: React.FC<AiProblemSolverProps> = ({ onGoToFullLess
       });
       titleSprite.position.set(0, 2.8, 0);
       masterGroup.add(titleSprite);
+    }
+
+    // =========================================================================
+    // MODEL TYPE 1B: TETRAHEDRON / PRISM / BOX (FULL 4 GEOMETRY SOLIDS)
+    // =========================================================================
+    else if (
+      tutorProblem.modelType === 'tetrahedron' ||
+      tutorProblem.modelType === 'prism' ||
+      tutorProblem.modelType === 'box'
+    ) {
+      if (tutorProblem.modelType === 'tetrahedron') {
+        const A = new THREE.Vector3(0, 2.0, 0);
+        const B = new THREE.Vector3(-1.6, -1.0, 1.1);
+        const C = new THREE.Vector3(1.6, -1.0, 1.1);
+        const D = new THREE.Vector3(0, -1.0, -1.6);
+        const M = new THREE.Vector3().addVectors(A, B).multiplyScalar(0.5);
+        const N = new THREE.Vector3().addVectors(A, C).multiplyScalar(0.5);
+        const P = new THREE.Vector3().lerpVectors(A, D, 2 / 3);
+        [
+          [A, B], [A, C], [A, D], [B, C], [C, D], [D, B],
+        ].forEach(([u, v]) => createEdgeTube(u, v, edgeMat));
+        createEdgeTube(M, N, goldMat, 0.045);
+        createEdgeTube(N, P, goldMat, 0.045);
+        createEdgeTube(P, M, goldMat, 0.045);
+        createPointMarker(A, edgeMat, 0.09, 'A');
+        createPointMarker(B, edgeMat, 0.09, 'B');
+        createPointMarker(C, edgeMat, 0.09, 'C');
+        createPointMarker(D, edgeMat, 0.09, 'D');
+        createPointMarker(M, redMat, 0.11, 'M');
+        createPointMarker(N, redMat, 0.11, 'N');
+        createPointMarker(P, goldMat, 0.11, 'P');
+      } else if (tutorProblem.modelType === 'prism') {
+        const A = new THREE.Vector3(-1.3, -1.1, 0.9);
+        const B = new THREE.Vector3(1.3, -1.1, 0.9);
+        const C = new THREE.Vector3(0, -1.1, -1.3);
+        const A1 = new THREE.Vector3(-1.3, 1.6, 0.9);
+        const B1 = new THREE.Vector3(1.3, 1.6, 0.9);
+        const C1 = new THREE.Vector3(0, 1.6, -1.3);
+        [
+          [A, B], [B, C], [C, A],
+          [A1, B1], [B1, C1], [C1, A1],
+          [A, A1], [B, B1], [C, C1],
+        ].forEach(([u, v]) => createEdgeTube(u, v, edgeMat));
+        createEdgeTube(A1, B, goldMat, 0.045);
+        createEdgeTube(B, C, goldMat, 0.045);
+        createEdgeTube(C, A1, goldMat, 0.045);
+        createPointMarker(A, edgeMat, 0.08, 'A');
+        createPointMarker(B, edgeMat, 0.08, 'B');
+        createPointMarker(C, edgeMat, 0.08, 'C');
+        createPointMarker(A1, redMat, 0.1, "A'");
+        createPointMarker(B1, edgeMat, 0.08, "B'");
+        createPointMarker(C1, edgeMat, 0.08, "C'");
+      } else {
+        const pts: [string, THREE.Vector3][] = [
+          ['A', new THREE.Vector3(-1.3, -1.1, 1.1)],
+          ['B', new THREE.Vector3(1.3, -1.1, 1.1)],
+          ['C', new THREE.Vector3(1.3, -1.1, -1.1)],
+          ['D', new THREE.Vector3(-1.3, -1.1, -1.1)],
+          ["A'", new THREE.Vector3(-1.1, 1.4, 1.3)],
+          ["B'", new THREE.Vector3(1.5, 1.4, 1.3)],
+          ["C'", new THREE.Vector3(1.5, 1.4, -0.9)],
+          ["D'", new THREE.Vector3(-1.1, 1.4, -0.9)],
+        ];
+        const edgeIdx = [
+          [0, 1], [1, 2], [2, 3], [3, 0],
+          [4, 5], [5, 6], [6, 7], [7, 4],
+          [0, 4], [1, 5], [2, 6], [3, 7],
+        ];
+        edgeIdx.forEach(([i, j]) => createEdgeTube(pts[i][1], pts[j][1], edgeMat));
+        createEdgeTube(pts[0][1], pts[6][1], goldMat, 0.045);
+        pts.forEach(([lbl, p], idx) => createPointMarker(p, idx === 0 || idx === 6 ? redMat : edgeMat, 0.085, lbl));
+      }
     }
 
     // =========================================================================
@@ -963,13 +1056,18 @@ export const AiProblemSolver: React.FC<AiProblemSolverProps> = ({ onGoToFullLess
                       <h4 className="font-bold text-white text-xs sm:text-sm">{step.title}</h4>
                     </div>
 
-                    <p className="text-xs text-slate-300 leading-relaxed">{step.explanation}</p>
-
                     <div className="p-2.5 rounded-xl bg-slate-950/70 border border-white/5 text-[11px] text-amber-300/90 leading-relaxed">
-                      <strong className="text-amber-400 block mb-0.5">💡 {step.whyReason}</strong>
+                      <strong className="text-amber-400">💡 Lý do: </strong>
+                      <span>{step.whyReason.replace(/^TẠI SAO:\s*/i, '')}</span>
                     </div>
 
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      <strong className="text-white">Cách làm: </strong>
+                      {step.explanation}
+                    </p>
+
                     <div className="font-mono text-xs text-cyan-300 font-semibold bg-slate-950 p-2 rounded-lg border border-cyan-500/10">
+                      <strong className="text-emerald-400">Kết quả: </strong>
                       {step.calculation}
                     </div>
                   </div>
@@ -1179,8 +1277,34 @@ export const AiProblemSolver: React.FC<AiProblemSolverProps> = ({ onGoToFullLess
               </div>
 
               <p className="text-xs text-slate-300 leading-relaxed">
-                Chọn một bức ảnh chụp đề thi mẫu từ sách giáo khoa để AI quét chữ tự động:
+                Tải ảnh chụp đề bài từ máy tính / điện thoại hoặc chọn ảnh mẫu từ sách giáo khoa để AI quét chữ:
               </p>
+
+              <label className="block w-full p-3 rounded-xl border border-dashed border-cyan-500/50 bg-slate-950/70 hover:bg-slate-800/60 text-center cursor-pointer text-xs text-cyan-300 font-semibold transition">
+                <span>📁 Chọn file ảnh đề bài từ máy (.png, .jpg, .webp)</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      setUploadedImgName(file.name);
+                      handleSimulateOcr(
+                        `[Đã quét từ ảnh: ${file.name}] Cho hình chóp S.ABCD có đáy ABCD là hình bình hành. Gọi M là trung điểm SC. Tìm giao tuyến của (ABM) và (SBD).`
+                      );
+                    }
+                  }}
+                />
+              </label>
+
+              {uploadedImgName && (
+                <div className="text-[11px] text-emerald-300 font-mono">✓ Đã nạp ảnh: {uploadedImgName}</div>
+              )}
+
+              {solverNotice && (
+                <div className="text-[11px] text-amber-300">{solverNotice}</div>
+              )}
 
               <div className="space-y-2">
                 <button

@@ -39,7 +39,7 @@ export interface TutorProblem {
     question: string;
     answer: string;
   }[];
-  modelType: 'pyramid' | 'harmonic' | 'parabola' | 'circuit' | 'water';
+  modelType: 'pyramid' | 'tetrahedron' | 'prism' | 'box' | 'harmonic' | 'parabola' | 'circuit' | 'water';
 }
 
 export const SAMPLE_TUTOR_PROBLEMS: {
@@ -72,7 +72,7 @@ export const SAMPLE_TUTOR_PROBLEMS: {
       ],
       findTarget: 'Xác định đường thẳng giao tuyến d = (ABM) ∩ (SBD)',
       tutorIntro:
-        'Chào bạn! Để tìm giao tuyến của 2 mặt phẳng trong không gian, quy tắc vàng là ta đi tìm 2 ĐIỂM CHUNG phân biệt giữa chúng. Nối 2 điểm chung đó lại là ta có ngay giao tuyến cần tìm. Nào, bạn nhìn vào mô hình 3D bên cạnh và cùng mình đi tìm từng điểm chung nhé!',
+        'Bài này giống như bạn lấy một nhát cắt thẳng bằng kính xuyên qua mô hình kim tự tháp vậy! Để tìm vết cắt (giao tuyến) giữa 2 mặt phẳng, mẹo dễ nhất là đi tìm đúng 2 ĐIỂM CHUNG rồi nối chúng lại. Nhìn hình 3D bên cạnh để thấy ngay nhé!',
       latexFormula: '(ABM) \cap (SBD) = BI',
       steps: [
         {
@@ -179,7 +179,7 @@ export const SAMPLE_TUTOR_PROBLEMS: {
       ],
       findTarget: 'Viết phương trình dao động x(t), tính chu kỳ T, tần số f và vận tốc cực đại v_max',
       tutorIntro:
-        'Chào bạn! Dao động điều hòa là bài học kinh điển mở màn cho Vật Lý 12. Nó mô tả quả cầu nhấp nhô lên xuống quanh vị trí cân bằng. Nhìn vào lò xo đang nhún trên mô hình 3D, cùng mình giải bài này từng bước nhé!',
+        'Sóng và dao động giống như khi bạn ném hòn đá xuống mặt hồ nước phẳng hay đẩy nhẹ chiếc xích đu — mọi thứ lặp đi lặp lại đều đặn qua điểm chính giữa. Cùng xem quả cầu lò xo nhún trên mô hình 3D nhé!',
       latexFormula: 'x(t) = 5\cos(2\pi t + \frac{\pi}{3})\text{ (cm)}',
       steps: [
         {
@@ -470,23 +470,59 @@ export const SAMPLE_TUTOR_PROBLEMS: {
   },
 ];
 
+const tutorCache = new Map<string, TutorProblem>();
+
 export function parseToTutorProblem(inputText: string): TutorProblem {
   const text = inputText.toLowerCase().trim();
+  const cached = tutorCache.get(text);
+  if (cached) return cached;
 
-  if (
+  let res: TutorProblem;
+
+  if (text.includes('hình hộp') || text.includes('lập phương') || text.includes('hộp chữ nhật')) {
+    const base = SAMPLE_TUTOR_PROBLEMS[0].problem;
+    res = {
+      ...base,
+      id: 'geom_box_3d',
+      title: 'Hình Hộp ABCD.A\'B\'C\'D\' — Tìm Giao Tuyến & Thiết Diện',
+      problemType: 'Hình hộp (8 đỉnh, 12 cạnh, các mặt đối song song bằng nhau)',
+      tutorIntro:
+        'Bài này giống như bạn nhìn vào một chiếc hộp quà bằng kính trong suốt! Các cặp mặt đối diện của hình hộp luôn song song với nhau nên vết cắt (giao tuyến) trên 2 mặt đối sẽ song song y hệt nhau.',
+      modelType: 'box',
+    };
+  } else if (text.includes('lăng trụ')) {
+    const base = SAMPLE_TUTOR_PROBLEMS[0].problem;
+    res = {
+      ...base,
+      id: 'geom_prism_3d',
+      title: 'Hình Lăng Trụ ABC.A\'B\'C\' — Giao Tuyến Song Song Đáy',
+      problemType: 'Hình lăng trụ có 2 đáy song song bằng nhau và các cạnh bên song song',
+      tutorIntro:
+        'Hãy tưởng tượng hình lăng trụ như một thanh kẹo hình tam giác dài thẳng tắp 2 đầu! Khi cắt qua các cạnh bên, ta chỉ cần nhớ các cạnh bên song song để tìm điểm chung rất nhanh.',
+      modelType: 'prism',
+    };
+  } else if (text.includes('tứ diện')) {
+    const base = SAMPLE_TUTOR_PROBLEMS[0].problem;
+    res = {
+      ...base,
+      id: 'geom_tetra_3d',
+      title: 'Tứ Diện ABCD — Cắt Thiết Diện & Giao Tuyến',
+      problemType: 'Tứ diện ABCD (4 đỉnh, 6 cạnh, 4 mặt tam giác)',
+      tutorIntro:
+        'Bài này giống như bạn cắt một miếng bánh tam giác chóp đều! Với tứ diện chỉ có 4 mặt, bạn chỉ cần nối các điểm chung trên từng cạnh là ra ngay mặt cắt.',
+      modelType: 'tetrahedron',
+    };
+  } else if (
     text.includes('hình chóp') ||
     text.includes('chóp') ||
     text.includes('giao tuyến') ||
-    text.includes('tứ diện') ||
     text.includes('s.abcd') ||
     text.includes('sbd') ||
     text.includes('abm') ||
     (text.includes('mặt phẳng') && (text.includes('cắt') || text.includes('giao')))
   ) {
-    return SAMPLE_TUTOR_PROBLEMS[0].problem;
-  }
-
-  if (
+    res = SAMPLE_TUTOR_PROBLEMS[0].problem;
+  } else if (
     text.includes('dao động') ||
     text.includes('điều hòa') ||
     text.includes('con lắc') ||
@@ -495,10 +531,8 @@ export function parseToTutorProblem(inputText: string): TutorProblem {
     text.includes('omega') ||
     text.includes('cos')
   ) {
-    return SAMPLE_TUTOR_PROBLEMS[1].problem;
-  }
-
-  if (
+    res = SAMPLE_TUTOR_PROBLEMS[1].problem;
+  } else if (
     text.includes('parabol') ||
     text.includes('bậc 2') ||
     text.includes('bậc hai') ||
@@ -506,10 +540,8 @@ export function parseToTutorProblem(inputText: string): TutorProblem {
     text.includes('x²') ||
     text.includes('hàm số')
   ) {
-    return SAMPLE_TUTOR_PROBLEMS[2].problem;
-  }
-
-  if (
+    res = SAMPLE_TUTOR_PROBLEMS[2].problem;
+  } else if (
     text.includes('ôm') ||
     text.includes('ohm') ||
     text.includes('điện trở') ||
@@ -517,10 +549,8 @@ export function parseToTutorProblem(inputText: string): TutorProblem {
     text.includes('hiệu điện thế') ||
     text.includes('công suất')
   ) {
-    return SAMPLE_TUTOR_PROBLEMS[3].problem;
-  }
-
-  if (
+    res = SAMPLE_TUTOR_PROBLEMS[3].problem;
+  } else if (
     text.includes('hóa') ||
     text.includes('phản ứng') ||
     text.includes('nước') ||
@@ -530,8 +560,11 @@ export function parseToTutorProblem(inputText: string): TutorProblem {
     text.includes('nguyên tử') ||
     text.includes('phân tử')
   ) {
-    return SAMPLE_TUTOR_PROBLEMS[4].problem;
+    res = SAMPLE_TUTOR_PROBLEMS[4].problem;
+  } else {
+    res = SAMPLE_TUTOR_PROBLEMS[0].problem;
   }
 
-  return SAMPLE_TUTOR_PROBLEMS[0].problem;
+  tutorCache.set(text, res);
+  return res;
 }
