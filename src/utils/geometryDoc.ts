@@ -30,6 +30,7 @@ export interface DocPoint {
   label: string;
   def: PointDef;
   role?: string;
+  color?: string;
 }
 
 export interface DocEdge {
@@ -37,6 +38,15 @@ export interface DocEdge {
   b: string;
   role?: 'solid' | 'aux';
   forceDashed?: boolean;
+  color?: string;
+  extended?: boolean;
+}
+
+export interface DocFilledFace {
+  id: string;
+  vertices: string[];
+  color: string;
+  opacity?: number;
 }
 
 export type DocPlane =
@@ -67,6 +77,7 @@ export interface GeometryDoc {
   points: DocPoint[];
   edges: DocEdge[];
   planes: DocPlane[];
+  filledFaces?: DocFilledFace[];
   arrows?: DocArrow[];
   rightAngles?: DocRightAngle[];
   intersections?: DocIntersection[];
@@ -86,6 +97,7 @@ export interface ResolvedPoint {
   def: PointDef;
   isDerived: boolean;
   role?: string;
+  color?: string;
 }
 
 export interface ResolvedSection {
@@ -109,10 +121,29 @@ export interface ResolvedBisector {
   midpointId: string;
 }
 
+export interface ResolvedFilledFace {
+  id: string;
+  vertices: string[];
+  coords: V3[];
+  color: string;
+  opacity: number;
+}
+
 export interface ResolvedGeometryDoc {
   points: ResolvedPoint[];
   coordsMap: Map<string, V3>;
-  edges: { a: string; b: string; p1: V3; p2: V3; role: 'solid' | 'aux'; forceDashed?: boolean }[];
+  center: V3;
+  edges: {
+    a: string;
+    b: string;
+    p1: V3;
+    p2: V3;
+    role: 'solid' | 'aux';
+    forceDashed?: boolean;
+    color?: string;
+    extended?: boolean;
+  }[];
+  filledFaces: ResolvedFilledFace[];
   hull: Hull;
   hullPoints: V3[];
   sections: ResolvedSection[];
@@ -144,6 +175,7 @@ export function resolveGeometryDoc(doc: GeometryDoc): ResolvedGeometryDoc {
         def: pt.def,
         isDerived: false,
         role: pt.role,
+        color: pt.color,
       });
     }
   }
@@ -159,7 +191,7 @@ export function resolveGeometryDoc(doc: GeometryDoc): ResolvedGeometryDoc {
         if (pa && pb) {
           const c = midpoint(pa, pb);
           coordsMap.set(pt.id, c);
-          resolvedPoints.push({ id: pt.id, label: pt.label, coords: c, def: pt.def, isDerived: true, role: pt.role });
+          resolvedPoints.push({ id: pt.id, label: pt.label, coords: c, def: pt.def, isDerived: true, role: pt.role, color: pt.color });
         }
       } else if (pt.def.k === 'ratio') {
         const pa = coordsMap.get(pt.def.a);
@@ -167,14 +199,14 @@ export function resolveGeometryDoc(doc: GeometryDoc): ResolvedGeometryDoc {
         if (pa && pb) {
           const c = divideByRatio(pa, pb, pt.def.ratioK);
           coordsMap.set(pt.id, c);
-          resolvedPoints.push({ id: pt.id, label: pt.label, coords: c, def: pt.def, isDerived: true, role: pt.role });
+          resolvedPoints.push({ id: pt.id, label: pt.label, coords: c, def: pt.def, isDerived: true, role: pt.role, color: pt.color });
         }
       } else if (pt.def.k === 'centroid') {
         const list = pt.def.of.map((id) => coordsMap.get(id)).filter(Boolean) as V3[];
         if (list.length === pt.def.of.length && list.length > 0) {
           const c = centroid(list);
           coordsMap.set(pt.id, c);
-          resolvedPoints.push({ id: pt.id, label: pt.label, coords: c, def: pt.def, isDerived: true, role: pt.role });
+          resolvedPoints.push({ id: pt.id, label: pt.label, coords: c, def: pt.def, isDerived: true, role: pt.role, color: pt.color });
         }
       } else if (pt.def.k === 'perpFoot') {
         const pp = coordsMap.get(pt.def.p);
@@ -183,7 +215,7 @@ export function resolveGeometryDoc(doc: GeometryDoc): ResolvedGeometryDoc {
         if (pp && pa && pb) {
           const { foot } = projectPointOnLine(pp, pa, pb);
           coordsMap.set(pt.id, foot);
-          resolvedPoints.push({ id: pt.id, label: pt.label, coords: foot, def: pt.def, isDerived: true, role: pt.role });
+          resolvedPoints.push({ id: pt.id, label: pt.label, coords: foot, def: pt.def, isDerived: true, role: pt.role, color: pt.color });
         }
       }
     }
@@ -229,9 +261,35 @@ export function resolveGeometryDoc(doc: GeometryDoc): ResolvedGeometryDoc {
       const p1 = coordsMap.get(e.a);
       const p2 = coordsMap.get(e.b);
       if (!p1 || !p2) return null;
-      return { a: e.a, b: e.b, p1, p2, role: e.role ?? 'solid', forceDashed: e.forceDashed };
+      return {
+        a: e.a,
+        b: e.b,
+        p1,
+        p2,
+        role: e.role ?? 'solid',
+        forceDashed: e.forceDashed,
+        color: e.color,
+        extended: e.extended,
+      };
     })
     .filter(Boolean) as ResolvedGeometryDoc['edges'];
+
+  // Resolve custom filled/shaded faces
+  const filledFaces: ResolvedFilledFace[] = (doc.filledFaces ?? [])
+    .map((ff) => {
+      const coords = ff.vertices.map((id) => coordsMap.get(id)).filter(Boolean) as V3[];
+      if (coords.length < 3 || coords.length !== ff.vertices.length) return null;
+      return {
+        id: ff.id,
+        vertices: ff.vertices,
+        coords,
+        color: ff.color,
+        opacity: ff.opacity ?? 0.28,
+      };
+    })
+    .filter(Boolean) as ResolvedFilledFace[];
+
+  const center: V3 = resolvedPoints.length > 0 ? centroid(resolvedPoints.map((p) => p.coords)) : [0, 0, 0];
 
   // Compute convex hull from free structural vertices (or all vertices if < 4 free)
   const freePts = resolvedPoints.filter((p) => !p.isDerived).map((p) => p.coords);
@@ -440,7 +498,9 @@ export function resolveGeometryDoc(doc: GeometryDoc): ResolvedGeometryDoc {
   return {
     points: resolvedPoints,
     coordsMap,
+    center,
     edges,
+    filledFaces,
     hull,
     hullPoints,
     sections,

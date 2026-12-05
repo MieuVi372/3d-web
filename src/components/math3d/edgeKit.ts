@@ -15,6 +15,7 @@ export interface EdgeKitHandle {
   group: THREE.Group;
   vertexMeshes: THREE.Mesh[];
   edgeHitboxes: THREE.Mesh[];
+  faceMeshes: THREE.Mesh[];
   pulsingRings: THREE.Mesh[];
   updateZoomScale: (camDist: number, t: number) => void;
 }
@@ -60,6 +61,7 @@ interface SegmentRecord {
   p1: THREE.Vector3;
   p2: THREE.Vector3;
   baseRadius: number;
+  color?: string;
 }
 
 function buildDashSegments(
@@ -96,11 +98,12 @@ export function buildGeometryVisuals(
   group.name = 'GeometryVisuals';
   const vertexMeshes: THREE.Mesh[] = [];
   const edgeHitboxes: THREE.Mesh[] = [];
+  const faceMeshes: THREE.Mesh[] = [];
   const pulsingRings: THREE.Mesh[] = [];
 
   const unitCylGeo = new THREE.CylinderGeometry(1, 1, 1, 10);
 
-  // 1. Depth-only Convex Hull Occluder for true hidden-line rendering
+  // 1. Depth-only Convex Hull Occluder + Pickable Face Hitboxes
   if (options.hiddenLineDepth && resolved.hull.faces.length >= 4 && resolved.hullPoints.length >= 4) {
     const posArr: number[] = [];
     for (const face of resolved.hull.faces) {
@@ -131,7 +134,7 @@ export function buildGeometryVisuals(
       const shellMat = new THREE.MeshStandardMaterial({
         color: 0x38bdf8,
         transparent: true,
-        opacity: 0.06,
+        opacity: 0.05,
         roughness: 0.7,
         depthWrite: false,
         side: THREE.DoubleSide,
@@ -140,12 +143,64 @@ export function buildGeometryVisuals(
       shell.renderOrder = 0;
       group.add(shell);
     }
+
+    // Individual invisible face meshes so users can click any solid face to shade/color or project 2D Menelaus
+    const facePickMat = new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide });
+    const hullVertexIds = resolved.hullPoints.map((hp) => {
+      const found = resolved.points.find((pt) => len(sub(pt.coords, hp)) < 1e-4);
+      return found?.id;
+    });
+    for (const face of resolved.hull.faces) {
+      const vertIds = face.map((idx) => hullVertexIds[idx]).filter(Boolean) as string[];
+      if (vertIds.length < 3) continue;
+      const triVerts: number[] = [];
+      for (let i = 1; i + 1 < face.length; i++) {
+        const a = resolved.hullPoints[face[0]];
+        const b = resolved.hullPoints[face[i]];
+        const c = resolved.hullPoints[face[i + 1]];
+        triVerts.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+      }
+      const fGeo = new THREE.BufferGeometry();
+      fGeo.setAttribute('position', new THREE.Float32BufferAttribute(triVerts, 3));
+      const fMesh = new THREE.Mesh(fGeo, facePickMat);
+      fMesh.userData = { pickType: 'face', vertices: vertIds };
+      group.add(fMesh);
+      faceMeshes.push(fMesh);
+    }
   }
 
-  // 2. Collect visible & hidden/dashed cylinder segments
+  // 1b. User-Shaded / Colored Faces
+  for (const ff of resolved.filledFaces) {
+    if (ff.coords.length < 3) continue;
+    const triVerts: number[] = [];
+    for (let i = 1; i + 1 < ff.coords.length; i++) {
+      const a = ff.coords[0];
+      const b = ff.coords[i];
+      const c = ff.coords[i + 1];
+      triVerts.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    }
+    const fGeo = new THREE.BufferGeometry();
+    fGeo.setAttribute('position', new THREE.Float32BufferAttribute(triVerts, 3));
+    fGeo.computeVertexNormals();
+    const fMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(ff.color),
+      transparent: true,
+      opacity: ff.opacity,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const fMesh = new THREE.Mesh(fGeo, fMat);
+    fMesh.renderOrder = 2;
+    fMesh.userData = { pickType: 'face', vertices: ff.vertices, faceId: ff.id };
+    group.add(fMesh);
+    faceMeshes.push(fMesh);
+  }
+
+  // 2. Collect visible & hidden/dashed/extended cylinder segments
   const solidVisibleSegs: SegmentRecord[] = [];
   const hiddenDashSegs: SegmentRecord[] = [];
   const auxDashSegs: SegmentRecord[] = [];
+  const extendedSegs: SegmentRecord[] = [];
 
   const hitboxMat = new THREE.MeshBasicMaterial({ visible: false });
 
@@ -153,18 +208,32 @@ export function buildGeometryVisuals(
     const p1 = new THREE.Vector3(...edge.p1);
     const p2 = new THREE.Vector3(...edge.p2);
     const isHovered = options.hoveredEdgeIndex === eIdx;
-    const baseR = isHovered ? 0.042 : edge.role === 'aux' ? 0.02 : 0.028;
+    const baseR = isHovered ? 0.038 : edge.role === 'aux' ? 0.018 : 0.025;
+    const edgeColor = edge.color || '#e2e8f0';
 
     if (edge.role === 'aux' || edge.forceDashed) {
       for (const [d1, d2] of buildDashSegments(p1, p2, 0.12, 0.08)) {
-        auxDashSegs.push({ p1: d1, p2: d2, baseRadius: 0.019 });
+        auxDashSegs.push({ p1: d1, p2: d2, baseRadius: 0.018, color: edge.color || '#94a3b8' });
       }
     } else {
-      solidVisibleSegs.push({ p1, p2, baseRadius: baseR });
+      solidVisibleSegs.push({ p1, p2, baseRadius: baseR, color: edgeColor });
       if (options.hiddenLineDepth) {
         for (const [d1, d2] of buildDashSegments(p1, p2, 0.12, 0.08)) {
-          hiddenDashSegs.push({ p1: d1, p2: d2, baseRadius: 0.02 });
+          hiddenDashSegs.push({ p1: d1, p2: d2, baseRadius: 0.018, color: edge.color || '#94a3b8' });
         }
+      }
+    }
+
+    // Extended dashed rays past both endpoints (helpful for intersections / Menelaus)
+    if (edge.extended && p1.distanceTo(p2) > 0.05) {
+      const dir = p2.clone().sub(p1).normalize();
+      const p1Ext = p1.clone().addScaledVector(dir, -2.6);
+      const p2Ext = p2.clone().addScaledVector(dir, 2.6);
+      for (const [d1, d2] of buildDashSegments(p1Ext, p1, 0.12, 0.09)) {
+        extendedSegs.push({ p1: d1, p2: d2, baseRadius: 0.017, color: edge.color || '#f472b6' });
+      }
+      for (const [d1, d2] of buildDashSegments(p2, p2Ext, 0.12, 0.09)) {
+        extendedSegs.push({ p1: d1, p2: d2, baseRadius: 0.017, color: edge.color || '#f472b6' });
       }
     }
 
@@ -247,11 +316,17 @@ export function buildGeometryVisuals(
     const inst = new THREE.InstancedMesh(unitCylGeo, mat, segs.length);
     inst.renderOrder = renderOrder;
     const m4 = new THREE.Matrix4();
+    const tmpCol = new THREE.Color();
     segs.forEach((s, idx) => {
       setCylinderMatrix(m4, s.p1, s.p2, s.baseRadius);
       inst.setMatrixAt(idx, m4);
+      if (s.color) {
+        tmpCol.set(s.color);
+        inst.setColorAt(idx, tmpCol);
+      }
     });
     inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
     group.add(inst);
     instancedBatches.push({ mesh: inst, segs });
   };
@@ -259,10 +334,10 @@ export function buildGeometryVisuals(
   makeBatch(
     solidVisibleSegs,
     new THREE.MeshStandardMaterial({
-      color: 0xe2e8f0,
-      roughness: 0.45,
-      metalness: 0.15,
-      emissive: 0x38bdf8,
+      color: 0xffffff,
+      roughness: 0.42,
+      metalness: 0.12,
+      emissive: 0x0f172a,
       emissiveIntensity: 0.12,
     }),
     1
@@ -271,11 +346,11 @@ export function buildGeometryVisuals(
   makeBatch(
     hiddenDashSegs,
     new THREE.MeshBasicMaterial({
-      color: 0x94a3b8,
+      color: 0xffffff,
       depthFunc: THREE.GreaterDepth,
       depthWrite: false,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.68,
     }),
     2
   );
@@ -283,11 +358,21 @@ export function buildGeometryVisuals(
   makeBatch(
     auxDashSegs,
     new THREE.MeshBasicMaterial({
-      color: 0x94a3b8,
+      color: 0xffffff,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.75,
     }),
     1
+  );
+
+  makeBatch(
+    extendedSegs,
+    new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.78,
+    }),
+    2
   );
 
   makeBatch(
@@ -392,23 +477,21 @@ export function buildGeometryVisuals(
       group.add(bar);
 
       const mid = a.clone().add(b).multiplyScalar(0.5);
-      const lbl = createLabelSprite(`⊥ Trung trực ${bis.baseLabel}`, {
-        fontSize: 36,
+      const lbl = createLabelSprite(`⊥ ${bis.baseLabel}`, {
+        fontSize: 42,
         textColor: '#6ee7b7',
-        bgColor: 'rgba(6, 78, 59, 0.88)',
-        borderColor: '#10b981',
-        borderWidth: 2,
-        width: 520,
-        height: 150,
-        scale: [1.05, 0.3, 1],
+        noBox: true,
+        width: 320,
+        height: 110,
+        scale: [0.58, 0.2, 1],
       });
-      lbl.position.copy(mid).add(new THREE.Vector3(0, 0.22, 0));
+      lbl.position.copy(mid).add(new THREE.Vector3(0, 0.16, 0));
       lbl.renderOrder = 8;
       group.add(lbl);
     });
   }
 
-  // 4d. Optional edge length labels
+  // 4d. Optional compact edge length labels
   if (options.showLengths) {
     resolved.edges.forEach((edge) => {
       if (edge.role === 'aux') return;
@@ -417,17 +500,15 @@ export function buildGeometryVisuals(
       const d = p1.distanceTo(p2);
       if (d < 0.2) return;
       const mid = p1.clone().add(p2).multiplyScalar(0.5);
-      const lbl = createLabelSprite(d.toFixed(2), {
-        fontSize: 38,
+      const lbl = createLabelSprite(d.toFixed(1), {
+        fontSize: 46,
         textColor: '#bae6fd',
-        bgColor: 'rgba(15, 23, 42, 0.82)',
-        borderColor: '#0284c7',
-        borderWidth: 1.5,
-        width: 240,
-        height: 120,
-        scale: [0.46, 0.23, 1],
+        noBox: true,
+        width: 190,
+        height: 95,
+        scale: [0.3, 0.15, 1],
       });
-      lbl.position.copy(mid).add(new THREE.Vector3(0, 0.14, 0));
+      lbl.position.copy(mid).add(new THREE.Vector3(0, 0.1, 0));
       lbl.renderOrder = 7;
       group.add(lbl);
     });
@@ -472,21 +553,25 @@ export function buildGeometryVisuals(
     }
   });
 
-  // 6. Vertices (emissive sphere + additive halo + optional coordinate subtitle)
+  // 6. Vertices (jewel-compact spheres + tight halo + clean outward no-box typography)
   const haloTex = getHaloTexture();
   const selectedSet = new Set(options.selectedVertexIds ?? []);
+  const centerVec = new THREE.Vector3(...resolved.center);
 
   resolved.points.forEach((pt) => {
     const isSelected = selectedSet.has(pt.id);
-    const colHex = isSelected ? 0xfb923c : pt.isDerived ? 0xfacc15 : 0x38bdf8;
+    const defaultCol = pt.isDerived ? '#facc15' : '#38bdf8';
+    const colStr = isSelected ? '#fb923c' : pt.color || defaultCol;
+    const colObj = new THREE.Color(colStr);
     const sphereMat = new THREE.MeshStandardMaterial({
-      color: colHex,
-      emissive: colHex,
-      emissiveIntensity: isSelected ? 0.85 : 0.45,
-      roughness: 0.35,
+      color: colObj,
+      emissive: colObj,
+      emissiveIntensity: isSelected ? 0.9 : 0.45,
+      roughness: 0.3,
       depthTest: !pt.isDerived,
     });
-    const sphereGeo = new THREE.SphereGeometry(isSelected ? 0.115 : pt.isDerived ? 0.088 : 0.095, 18, 18);
+    const sphereRadius = isSelected ? 0.068 : pt.isDerived ? 0.044 : 0.052;
+    const sphereGeo = new THREE.SphereGeometry(sphereRadius, 16, 16);
     const sphere = new THREE.Mesh(sphereGeo, sphereMat);
     sphere.position.set(...pt.coords);
     sphere.renderOrder = pt.isDerived ? 6 : 4;
@@ -496,35 +581,38 @@ export function buildGeometryVisuals(
 
     const haloMat = new THREE.SpriteMaterial({
       map: haloTex,
-      color: colHex,
+      color: colObj,
       transparent: true,
-      opacity: isSelected ? 0.9 : 0.55,
+      opacity: isSelected ? 0.78 : 0.36,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       depthTest: false,
     });
     const halo = new THREE.Sprite(haloMat);
-    halo.scale.set(isSelected ? 0.46 : 0.32, isSelected ? 0.46 : 0.32, 1);
+    halo.scale.set(isSelected ? 0.24 : 0.16, isSelected ? 0.24 : 0.16, 1);
     halo.position.set(...pt.coords);
     halo.renderOrder = 5;
     group.add(halo);
 
     const coordSub = options.showCoordinates
-      ? `(${pt.coords[0].toFixed(1)}; ${pt.coords[1].toFixed(1)}; ${pt.coords[2].toFixed(1)})`
+      ? `(${pt.coords[0].toFixed(1)};${pt.coords[1].toFixed(1)};${pt.coords[2].toFixed(1)})`
       : undefined;
     const lbl = createLabelSprite(pt.label, {
-      fontSize: coordSub ? 56 : 52,
-      textColor: isSelected ? '#fb923c' : pt.isDerived ? '#facc15' : '#ffffff',
-      bgColor: 'rgba(15, 23, 42, 0.88)',
-      borderColor: isSelected ? '#fb923c' : pt.isDerived ? '#facc15' : '#38bdf8',
-      borderWidth: 2,
+      fontSize: coordSub ? 52 : 66,
+      textColor: isSelected ? '#fb923c' : pt.color || (pt.isDerived ? '#fde047' : '#f8fafc'),
+      noBox: true,
       subText: coordSub,
       subTextColor: '#cbd5e1',
-      width: coordSub ? 640 : 320,
-      height: coordSub ? 280 : 200,
-      scale: coordSub ? [0.95, 0.44, 1] : [0.56, 0.35, 1],
+      width: coordSub ? 460 : 180,
+      height: coordSub ? 200 : 140,
+      scale: coordSub ? [0.64, 0.28, 1] : [0.28, 0.19, 1],
     });
-    lbl.position.set(pt.coords[0] + 0.18, pt.coords[1] + 0.22, pt.coords[2] + 0.15);
+    // Place label smartly outward from figure centroid so points stay crisp and unobscured
+    const posVec = new THREE.Vector3(...pt.coords);
+    const outDir = posVec.clone().sub(centerVec);
+    if (outDir.lengthSq() < 0.01) outDir.set(0.4, 1, 0.3);
+    outDir.normalize();
+    lbl.position.copy(posVec).addScaledVector(outDir, 0.19).add(new THREE.Vector3(0, 0.08, 0));
     lbl.renderOrder = 7;
     group.add(lbl);
   });
@@ -572,6 +660,7 @@ export function buildGeometryVisuals(
     group,
     vertexMeshes,
     edgeHitboxes,
+    faceMeshes,
     pulsingRings,
     updateZoomScale: (camDist: number, t: number) => {
       const zoomFactor = Math.max(0.75, Math.min(1.65, Math.sqrt(Math.max(2, camDist) / 6.8)));

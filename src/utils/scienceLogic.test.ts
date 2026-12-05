@@ -924,3 +924,35 @@ test('Geometry Auto-Markers: perpFoot, auto right-angles, equal ticks, perpendic
   assert.ok(resolved.autoSummary.some((s) => s.includes('Trung trực')));
   assert.ok(resolved.autoSummary.some((s) => s.includes('⊥ Tại H')));
 });
+
+test('Menelaus 3D->2D: Preserves Menelaus ratio product = 1, detects parallel case, and resolves painted faces', async () => {
+  const { computeMenelausTheorem } = await import('./geometryOps.ts');
+  const { resolveGeometryDoc } = await import('./geometryDoc.ts');
+
+  const A: [number, number, number] = [0, 2.2, 0];
+  const B: [number, number, number] = [-1.7, -1.0, 1.1];
+  const C: [number, number, number] = [1.7, -1.0, 1.1];
+
+  const m = computeMenelausTheorem(A, B, C, 0.5, 0.25);
+  assert.ok(m !== null && !m.parallel);
+  assert.ok(m!.ratios.product !== null && Math.abs(m!.ratios.product - 1.0) < 1e-6);
+
+  const parallel = computeMenelausTheorem(A, B, C, 0.4, 0.4);
+  assert.ok(parallel !== null && parallel.parallel === true);
+
+  const doc = {
+    points: [
+      { id: 'A', label: 'A', def: { k: 'free' as const, p: A }, color: '#ef4444' },
+      { id: 'B', label: 'B', def: { k: 'free' as const, p: B } },
+      { id: 'C', label: 'C', def: { k: 'free' as const, p: C } },
+    ],
+    edges: [{ a: 'A', b: 'B', color: '#10b981', extended: true }],
+    planes: [],
+    filledFaces: [{ id: 'face-ABC', vertices: ['A', 'B', 'C'], color: '#a855f7', opacity: 0.3 }],
+  };
+  const resolved = resolveGeometryDoc(doc);
+  assert.equal(resolved.points[0].color, '#ef4444');
+  assert.equal(resolved.edges[0].extended, true);
+  assert.equal(resolved.filledFaces.length, 1);
+  assert.equal(resolved.filledFaces[0].color, '#a855f7');
+});

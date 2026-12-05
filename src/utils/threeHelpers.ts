@@ -95,6 +95,8 @@ export function createTextTexture(
     width?: number;
     height?: number;
     padding?: number;
+    noBox?: boolean;
+    outlineColor?: string;
   } = {}
 ): THREE.CanvasTexture {
   const width = options.width || 512;
@@ -104,7 +106,7 @@ export function createTextTexture(
   canvas.height = height;
   const ctx = canvas.getContext('2d')!;
 
-  if (options.bgColor) {
+  if (!options.noBox && options.bgColor) {
     ctx.fillStyle = options.bgColor;
     if (ctx.roundRect) {
       ctx.roundRect(8, 8, width - 16, height - 16, 24);
@@ -114,7 +116,7 @@ export function createTextTexture(
     ctx.fill();
   }
 
-  if (options.borderColor) {
+  if (!options.noBox && options.borderColor) {
     ctx.strokeStyle = options.borderColor;
     ctx.lineWidth = options.borderWidth || 8;
     ctx.stroke();
@@ -123,18 +125,29 @@ export function createTextTexture(
   const fontSize = options.fontSize || 96;
   const fontFamily = options.fontFamily || "'DejaVu Sans', 'Arial', 'Be Vietnam Pro', system-ui, -apple-system, sans-serif";
   ctx.font = `bold ${fontSize}px ${fontFamily}`;
-  ctx.fillStyle = options.textColor || '#ffffff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  
+
   const yOffset = options.subText ? height / 2 - fontSize * 0.25 : height / 2;
+  if (options.noBox || options.outlineColor) {
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(6, Math.floor(fontSize * 0.16));
+    ctx.strokeStyle = options.outlineColor || 'rgba(15, 23, 42, 0.94)';
+    ctx.strokeText(text, width / 2, yOffset);
+  }
+  ctx.fillStyle = options.textColor || '#ffffff';
   ctx.fillText(text, width / 2, yOffset);
 
   if (options.subText) {
     const subFontSize = Math.floor(fontSize * 0.42);
     ctx.font = `600 ${subFontSize}px ${fontFamily}`;
+    if (options.noBox || options.outlineColor) {
+      ctx.lineWidth = Math.max(4, Math.floor(subFontSize * 0.16));
+      ctx.strokeStyle = options.outlineColor || 'rgba(15, 23, 42, 0.94)';
+      ctx.strokeText(options.subText, width / 2, height / 2 + fontSize * 0.52);
+    }
     ctx.fillStyle = options.subTextColor || '#38bdf8';
-    ctx.fillText(options.subText, width / 2, height / 2 + fontSize * 0.55);
+    ctx.fillText(options.subText, width / 2, height / 2 + fontSize * 0.52);
   }
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -159,6 +172,8 @@ export function createLabelSprite(
     width?: number;
     height?: number;
     scale?: [number, number, number];
+    noBox?: boolean;
+    outlineColor?: string;
   } = {}
 ): THREE.Sprite {
   const canvasWidth = options.width || 512;
@@ -168,13 +183,15 @@ export function createLabelSprite(
   const texture = createTextTexture(text, {
     fontSize: options.fontSize || defaultFontSize,
     textColor: options.textColor || '#ffffff',
-    bgColor: options.bgColor || 'rgba(15, 23, 42, 0.85)',
-    borderColor: options.borderColor || '#38bdf8',
+    bgColor: options.noBox ? undefined : (options.bgColor || 'rgba(15, 23, 42, 0.85)'),
+    borderColor: options.noBox ? undefined : (options.borderColor || '#38bdf8'),
     borderWidth: options.borderWidth ?? 4,
     subText: options.subText,
     subTextColor: options.subTextColor,
     width: canvasWidth,
     height: canvasHeight,
+    noBox: options.noBox,
+    outlineColor: options.outlineColor,
   });
 
   const mat = new THREE.SpriteMaterial({

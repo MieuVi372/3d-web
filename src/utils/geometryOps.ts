@@ -210,3 +210,120 @@ export function simplifyStroke3D(pts: V3[], epsilon = 0.24): V3[] {
   }
   return [first, last];
 }
+
+// ---------------------------------------------------------------------------
+// Chiếu phẳng 3D → 2D & Định lí Menelaus cho mặt phẳng (ABC)
+// ---------------------------------------------------------------------------
+export interface PlanarFrame2D {
+  origin: V3;
+  e1: V3;
+  e2: V3;
+  normal: V3;
+}
+
+export function buildPlaneFrame(a: V3, b: V3, c: V3): PlanarFrame2D | null {
+  const e1 = unit(sub(b, a));
+  if (len(e1) < 1e-6) return null;
+  const n = cross(e1, sub(c, a));
+  if (len(n) < 1e-6) return null;
+  const normal = unit(n);
+  const e2 = unit(cross(normal, e1));
+  return { origin: [...a], e1, e2, normal };
+}
+
+export function projectTo2D(frame: PlanarFrame2D, p: V3): [number, number] {
+  const rel = sub(p, frame.origin);
+  return [dot(rel, frame.e1), dot(rel, frame.e2)];
+}
+
+export interface MenelausResult {
+  parallel: boolean;
+  frame: PlanarFrame2D;
+  a2d: [number, number];
+  b2d: [number, number];
+  c2d: [number, number];
+  m3d: V3;
+  n3d: V3;
+  m2d: [number, number];
+  n2d: [number, number];
+  p3d: V3 | null;
+  p2d: [number, number] | null;
+  sBC: number | null; // parameter along BC: P = lerp3(B, C, sBC)
+  ratios: {
+    maOverMb: number;
+    pbOverPc: number | null;
+    ncOverNa: number;
+    product: number | null;
+  };
+}
+
+/**
+ * Given 3D triangle (A, B, C), point M = lerp(A, B, tAB), point N = lerp(A, C, tAC):
+ * projects triangle into an orthonormal 2D plane coordinate system and computes Menelaus
+ * intersection P = MN ∩ BC plus the exact ratio product (MA/MB)*(PB/PC)*(NC/NA) = 1.
+ */
+export function computeMenelausTheorem(
+  a: V3,
+  b: V3,
+  c: V3,
+  tAB: number,
+  tAC: number
+): MenelausResult | null {
+  const frame = buildPlaneFrame(a, b, c);
+  if (!frame) return null;
+  const t1 = Math.max(0.05, Math.min(0.95, tAB));
+  const t2 = Math.max(0.05, Math.min(0.95, tAC));
+  const m3d = lerp3(a, b, t1);
+  const n3d = lerp3(a, c, t2);
+  const a2d = projectTo2D(frame, a);
+  const b2d = projectTo2D(frame, b);
+  const c2d = projectTo2D(frame, c);
+  const m2d = projectTo2D(frame, m3d);
+  const n2d = projectTo2D(frame, n3d);
+
+  const maOverMb = t1 / (1 - t1);
+  const ncOverNa = (1 - t2) / t2;
+
+  if (Math.abs(t1 - t2) < 1e-4) {
+    return {
+      parallel: true,
+      frame,
+      a2d,
+      b2d,
+      c2d,
+      m3d,
+      n3d,
+      m2d,
+      n2d,
+      p3d: null,
+      p2d: null,
+      sBC: null,
+      ratios: { maOverMb, pbOverPc: null, ncOverNa, product: null },
+    };
+  }
+
+  // Intersection P = B + s*(C - B) of transversal MN with line BC
+  const sBC = ((t1 - 1) * t2) / (t1 - t2);
+  const p3d = lerp3(b, c, sBC);
+  const p2d = projectTo2D(frame, p3d);
+  const pb = len(sub(p3d, b));
+  const pc = len(sub(p3d, c));
+  const pbOverPc = pc > 1e-9 ? pb / pc : null;
+  const product = pbOverPc !== null ? maOverMb * pbOverPc * ncOverNa : null;
+
+  return {
+    parallel: false,
+    frame,
+    a2d,
+    b2d,
+    c2d,
+    m3d,
+    n3d,
+    m2d,
+    n2d,
+    p3d,
+    p2d,
+    sBC,
+    ratios: { maOverMb, pbOverPc, ncOverNa, product },
+  };
+}

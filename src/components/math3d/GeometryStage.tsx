@@ -6,14 +6,18 @@ import { createEduRenderer, disposeHierarchy } from '../../utils/threeHelpers';
 import { buildGeometryVisuals, EdgeKitHandle } from './edgeKit';
 
 export type DrawTool =
+  | 'smart'
   | 'orbit'
   | 'freehand'
+  | 'paint'
+  | 'extend'
   | 'add_point'
   | 'add_edge'
   | 'split_edge'
   | 'add_plane'
   | 'perp_bisector'
   | 'drop_perp'
+  | 'menelaus'
   | 'move_point';
 
 export type WorkPlaneKind = 'oxz' | 'oxy' | 'oyz';
@@ -48,10 +52,14 @@ export interface GeometryStageProps {
   workElevation: number;
   selectedVertexIds: string[];
   resetSignal?: number;
+  alignPlane?: { normal: V3; nonce: number } | null;
   onPlacePoint?: (coords: V3) => void;
   onMoveFreePoint?: (id: string, coords: V3) => void;
   onSelectVertex?: (id: string) => void;
   onClickEdge?: (a: string, b: string, ratioT: number) => void;
+  onPaintTarget?: (target: { kind: 'vertex'; id: string } | { kind: 'edge'; a: string; b: string } | { kind: 'face'; vertices: string[] }) => void;
+  onToggleExtendEdge?: (a: string, b: string) => void;
+  onSelectFaceForMenelaus?: (vertices: [string, string, string]) => void;
   onBuildPerpBisector?: (a: string, b: string, workPlane: WorkPlaneKind) => void;
   onDropPerp?: (pointId: string, a: string, b: string) => void;
   onCompleteFreehandStroke?: (vertices: V3[], closed: boolean) => void;
@@ -253,7 +261,7 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
         }
       }
 
-      if (cur.activeTool === 'move_point' && kitRef.current) {
+      if ((cur.activeTool === 'move_point' || cur.activeTool === 'smart') && kitRef.current) {
         const rect = canvas.getBoundingClientRect();
         ndc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
         ndc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
@@ -339,7 +347,12 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
       }
 
       // Snap cursor preview when drawing
-      if (cur.activeTool === 'add_point' || cur.activeTool === 'add_edge' || cur.activeTool === 'freehand') {
+      if (
+        cur.activeTool === 'smart' ||
+        cur.activeTool === 'add_point' ||
+        cur.activeTool === 'add_edge' ||
+        cur.activeTool === 'freehand'
+      ) {
         const pt = raycastWorkPlane(e.clientX, e.clientY, cur.activeTool !== 'freehand' && !e.shiftKey);
         if (pt) {
           snapRing.visible = true;
@@ -348,7 +361,11 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
           else if (cur.workPlane === 'oyz') snapRing.rotation.set(0, Math.PI / 2, 0);
           else snapRing.rotation.set(-Math.PI / 2, 0, 0);
 
-          if (cur.activeTool === 'add_edge' && cur.selectedVertexIds.length === 1 && resolvedRef.current) {
+          if (
+            (cur.activeTool === 'add_edge' || cur.activeTool === 'smart') &&
+            cur.selectedVertexIds.length === 1 &&
+            resolvedRef.current
+          ) {
             const firstCoords = resolvedRef.current.coordsMap.get(cur.selectedVertexIds[0]);
             if (firstCoords) {
               const pA = new THREE.Vector3(...firstCoords);
@@ -407,11 +424,17 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
       }
 
       if (draggingPointId) {
+        const draggedId = draggingPointId;
         draggingPointId = null;
         try {
           canvas.releasePointerCapture(e.pointerId);
         } catch {
           // ignore
+        }
+        // If mouse barely moved (< 6px), treat click on vertex as vertex selection in 'smart' mode
+        const dragDist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+        if (dragDist < 6 && propsRef.current.activeTool === 'smart') {
+          propsRef.current.onSelectVertex?.(draggedId);
         }
         return;
       }
@@ -429,10 +452,48 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
       ndc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
       raycaster.setFromCamera(ndc, camera);
 
+      // 0. Paint tool: paint vertex, edge, or 3D face
+      if (kitRef.current && cur.activeTool === 'paint') {
+        const vHits = raycaster.intersectObjects(kitRef.current.vertexMeshes, false);
+        if (vHits.length > 0) {
+          cur.onPaintTarget?.({ kind: 'vertex', id: vHits[0].object.userData.vertexId });
+          return;
+        }
+        const eHits = raycaster.intersectObjects(kitRef.current.edgeHitboxes, false);
+        if (eHits.length > 0) {
+          const { a, b } = eHits[0].object.userData as { a: string; b: string };
+          cur.onPaintTarget?.({ kind: 'edge', a, b });
+          return;
+        }
+        const fHits = raycaster.intersectObjects(kitRef.current.faceMeshes, false);
+        if (fHits.length > 0 && fHits[0].object.userData.vertices?.length >= 3) {
+          cur.onPaintTarget?.({ kind: 'face', vertices: fHits[0].object.userData.vertices });
+          return;
+        }
+        return;
+      }
+
+      // 0b. Menelaus 3D->2D face picker
+      if (kitRef.current && cur.activeTool === 'menelaus') {
+        const vHits = raycaster.intersectObjects(kitRef.current.vertexMeshes, false);
+        if (vHits.length > 0) {
+          cur.onSelectVertex?.(vHits[0].object.userData.vertexId);
+          return;
+        }
+        const fHits = raycaster.intersectObjects(kitRef.current.faceMeshes, false);
+        if (fHits.length > 0 && fHits[0].object.userData.vertices?.length >= 3) {
+          const verts = fHits[0].object.userData.vertices as string[];
+          cur.onSelectFaceForMenelaus?.([verts[0], verts[1], verts[2]]);
+          return;
+        }
+        return;
+      }
+
       // 1. Check vertex click
       if (
         kitRef.current &&
-        (cur.activeTool === 'add_edge' ||
+        (cur.activeTool === 'smart' ||
+          cur.activeTool === 'add_edge' ||
           cur.activeTool === 'add_plane' ||
           cur.activeTool === 'drop_perp' ||
           cur.activeTool === 'orbit')
@@ -444,10 +505,12 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
         }
       }
 
-      // 2. Check edge click for split_edge, perp_bisector, or drop_perp
+      // 2. Check edge click for extend, split_edge, smart-split, perp_bisector, or drop_perp
       if (
         kitRef.current &&
-        (cur.activeTool === 'split_edge' ||
+        (cur.activeTool === 'smart' ||
+          cur.activeTool === 'extend' ||
+          cur.activeTool === 'split_edge' ||
           cur.activeTool === 'perp_bisector' ||
           cur.activeTool === 'drop_perp')
       ) {
@@ -455,6 +518,10 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
         if (eHits.length > 0 && resolvedRef.current) {
           const hit = eHits[0];
           const { a, b } = hit.object.userData as { a: string; b: string };
+          if (cur.activeTool === 'extend') {
+            cur.onToggleExtendEdge?.(a, b);
+            return;
+          }
           if (cur.activeTool === 'perp_bisector') {
             cur.onBuildPerpBisector?.(a, b, cur.workPlane);
             return;
@@ -486,8 +553,8 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
         }
       }
 
-      // 3. Place new free point on working plane
-      if (cur.activeTool === 'add_point') {
+      // 3. Place new free point on working plane ('add_point' or empty grid click in 'smart' mode)
+      if (cur.activeTool === 'add_point' || cur.activeTool === 'smart') {
         const pt = raycastWorkPlane(e.clientX, e.clientY, !e.shiftKey);
         if (pt) {
           cur.onPlacePoint?.(pt);
@@ -577,7 +644,7 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
     }
   }, [props.workPlane, props.workElevation]);
 
-  // 3. Reset camera cleanly on button click
+  // 3. Reset camera or align smoothly perpendicular to selected plane for 2D/Menelaus view
   useEffect(() => {
     if (!props.resetSignal) return;
     camStateRef.current = { yaw: 0.45, pitch: 0.32, dist: 6.8 };
@@ -592,6 +659,28 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
       cam.lookAt(0, 0, 0);
     }
   }, [props.resetSignal]);
+
+  useEffect(() => {
+    if (!props.alignPlane) return;
+    const [nx, ny, nz] = props.alignPlane.normal;
+    const lenN = Math.hypot(nx, ny, nz) || 1;
+    const ux = nx / lenN;
+    const uy = ny / lenN;
+    const uz = nz / lenN;
+    const yaw = Math.atan2(ux, uz);
+    const pitch = Math.max(-1.15, Math.min(1.22, Math.asin(Math.max(-0.98, Math.min(0.98, uy)))));
+    camStateRef.current = { yaw, pitch, dist: 6.4 };
+    const cam = cameraRef.current;
+    if (cam) {
+      const dist = camStateRef.current.dist;
+      cam.position.set(
+        dist * Math.sin(yaw) * Math.cos(pitch),
+        dist * Math.sin(pitch),
+        dist * Math.cos(yaw) * Math.cos(pitch)
+      );
+      cam.lookAt(0, 0, 0);
+    }
+  }, [props.alignPlane]);
 
   // 4. Rebuild ONLY contentGroup when doc, surfaces, or visual toggles change
   useEffect(() => {
