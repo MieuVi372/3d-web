@@ -4,14 +4,17 @@ import {
   centroid,
   convexHull,
   divideByRatio,
+  dot,
   len,
   linePlane,
   midpoint,
   planeFrom3,
   planeFromEquation,
   planePlane,
+  projectPointOnLine,
   sectionPolygon,
   sub,
+  unit,
 } from './geometryOps.ts';
 
 export type PointDef =
@@ -19,6 +22,7 @@ export type PointDef =
   | { k: 'mid'; a: string; b: string }
   | { k: 'ratio'; a: string; b: string; ratioK: number } // IA = k * IB => t = k / (1 + k) from A
   | { k: 'centroid'; of: string[] }
+  | { k: 'perpFoot'; p: string; a: string; b: string } // Foot of perpendicular from p onto line ab
   | { k: 'linePlane'; a: string; b: string; planeId: string };
 
 export interface DocPoint {
@@ -91,6 +95,20 @@ export interface ResolvedSection {
   plane: Plane;
 }
 
+export interface ResolvedEqualTick {
+  p1: V3;
+  p2: V3;
+  count: 1 | 2;
+}
+
+export interface ResolvedBisector {
+  p1: V3;
+  p2: V3;
+  lineLabel: string;
+  baseLabel: string;
+  midpointId: string;
+}
+
 export interface ResolvedGeometryDoc {
   points: ResolvedPoint[];
   coordsMap: Map<string, V3>;
@@ -99,13 +117,17 @@ export interface ResolvedGeometryDoc {
   hullPoints: V3[];
   sections: ResolvedSection[];
   arrows: { id: string; from: V3; dir: V3; label?: string; color: number }[];
-  rightAngles: { pVertex: V3; pA: V3; pB: V3 }[];
+  rightAngles: { pVertex: V3; pA: V3; pB: V3; isAuto?: boolean }[];
+  equalTicks: ResolvedEqualTick[];
+  bisectors: ResolvedBisector[];
+  autoSummary: string[];
   intersections: DocIntersection[];
   highlightSegments: [V3, V3][];
 }
 
 /**
- * Resolves all dependent points, plane equations, convex hull, and 3D cross-section polygons.
+ * Resolves all dependent points, plane equations, convex hull, 3D cross-section polygons,
+ * and automatic geometric constraints (right angles, midpoints / equal ticks, perpendicular bisectors).
  */
 export function resolveGeometryDoc(doc: GeometryDoc): ResolvedGeometryDoc {
   const coordsMap = new Map<string, V3>();
@@ -126,7 +148,7 @@ export function resolveGeometryDoc(doc: GeometryDoc): ResolvedGeometryDoc {
     }
   }
 
-  // Pass 2: iterative resolution for mid, ratio, centroid (up to 4 passes for chained dependencies)
+  // Pass 2: iterative resolution for mid, ratio, centroid, perpFoot (up to 4 passes for chained dependencies)
   const pending = doc.points.filter((p) => p.def.k !== 'free' && p.def.k !== 'linePlane');
   for (let pass = 0; pass < 4; pass++) {
     for (const pt of pending) {
@@ -153,6 +175,15 @@ export function resolveGeometryDoc(doc: GeometryDoc): ResolvedGeometryDoc {
           const c = centroid(list);
           coordsMap.set(pt.id, c);
           resolvedPoints.push({ id: pt.id, label: pt.label, coords: c, def: pt.def, isDerived: true, role: pt.role });
+        }
+      } else if (pt.def.k === 'perpFoot') {
+        const pp = coordsMap.get(pt.def.p);
+        const pa = coordsMap.get(pt.def.a);
+        const pb = coordsMap.get(pt.def.b);
+        if (pp && pa && pb) {
+          const { foot } = projectPointOnLine(pp, pa, pb);
+          coordsMap.set(pt.id, foot);
+          resolvedPoints.push({ id: pt.id, label: pt.label, coords: foot, def: pt.def, isDerived: true, role: pt.role });
         }
       }
     }
@@ -241,16 +272,141 @@ export function resolveGeometryDoc(doc: GeometryDoc): ResolvedGeometryDoc {
     })
     .filter(Boolean) as ResolvedGeometryDoc['arrows'];
 
-  // Right angle markers
-  const rightAngles = (doc.rightAngles ?? [])
-    .map((ra) => {
-      const pv = coordsMap.get(ra.vertex);
-      const pa = coordsMap.get(ra.a);
-      const pb = coordsMap.get(ra.b);
-      if (!pv || !pa || !pb) return null;
-      return { pVertex: pv, pA: pa, pB: pb };
-    })
-    .filter(Boolean) as ResolvedGeometryDoc['rightAngles'];
+  // Explicit + Auto-detected Right Angles, Midpoint Equal Ticks, and Perpendicular Bisectors
+  const rightAngles: ResolvedGeometryDoc['rightAngles'] = [];
+  const seenRightAngles = new Set<string>();
+  const autoSummary: string[] = [];
+
+  const pushRightAngle = (vId: string, aId: string, bId: string, pv: V3, pa: V3, pb: V3, isAuto = false) => {
+    const pair = aId < bId ? `${aId}-${bId}` : `${bId}-${aId}`;
+    const key = `${vId}:${pair}`;
+    if (seenRightAngles.has(key)) return;
+    seenRightAngles.add(key);
+    rightAngles.push({ pVertex: pv, pA: pa, pB: pb, isAuto });
+  };
+
+  for (const ra of doc.rightAngles ?? []) {
+    const pv = coordsMap.get(ra.vertex);
+    const pa = coordsMap.get(ra.a);
+    const pb = coordsMap.get(ra.b);
+    if (pv && pa && pb) {
+      pushRightAngle(ra.vertex, ra.a, ra.b, pv, pa, pb, false);
+    }
+  }
+
+  // Auto right-angle from perpFoot points
+  for (const pt of resolvedPoints) {
+    if (pt.def.k === 'perpFoot') {
+      const pp = coordsMap.get(pt.def.p);
+      const pa = coordsMap.get(pt.def.a);
+      const pb = coordsMap.get(pt.def.b);
+      if (pp && pa && pb) {
+        const armEnd = len(sub(pa, pt.coords)) > 0.12 ? { id: pt.def.a, p: pa } : { id: pt.def.b, p: pb };
+        if (len(sub(pp, pt.coords)) > 0.1 && len(sub(armEnd.p, pt.coords)) > 0.1) {
+          pushRightAngle(pt.id, pt.def.p, armEnd.id, pt.coords, pp, armEnd.p, true);
+          autoSummary.push(`⊥ Tại ${pt.label} (${pt.def.p}${pt.label} ⊥ ${pt.def.a}${pt.def.b})`);
+        }
+      }
+    }
+  }
+
+  // Auto right-angle from incident edges at every vertex (cos(theta) ~ 0)
+  const adjMap = new Map<string, string[]>();
+  for (const e of edges) {
+    if (!adjMap.has(e.a)) adjMap.set(e.a, []);
+    if (!adjMap.has(e.b)) adjMap.set(e.b, []);
+    adjMap.get(e.a)!.push(e.b);
+    adjMap.get(e.b)!.push(e.a);
+  }
+  for (const [vId, neighbors] of adjMap.entries()) {
+    const pv = coordsMap.get(vId);
+    if (!pv || neighbors.length < 2) continue;
+    for (let i = 0; i < neighbors.length; i++) {
+      for (let j = i + 1; j < neighbors.length; j++) {
+        const aId = neighbors[i];
+        const bId = neighbors[j];
+        const pa = coordsMap.get(aId)!;
+        const pb = coordsMap.get(bId)!;
+        const va = sub(pa, pv);
+        const vb = sub(pb, pv);
+        if (len(va) < 0.15 || len(vb) < 0.15) continue;
+        const cosTheta = Math.abs(dot(unit(va), unit(vb)));
+        if (cosTheta < 0.035) {
+          const prevCount = rightAngles.length;
+          pushRightAngle(vId, aId, bId, pv, pa, pb, true);
+          if (rightAngles.length > prevCount) {
+            autoSummary.push(`⊥ Tại ${vId} (${vId}${aId} ⊥ ${vId}${bId})`);
+          }
+        }
+      }
+    }
+  }
+
+  // Auto midpoint & equal-tick detection (explicit def.k==='mid' OR geometric midpoint on segment)
+  const equalTicks: ResolvedEqualTick[] = [];
+  const midpointEdgeRecords: { midPt: ResolvedPoint; aId: string; bId: string; pA: V3; pB: V3 }[] = [];
+  const seenMids = new Set<string>();
+  let tickGroupCounter = 0;
+
+  for (const e of edges) {
+    const pA = e.p1;
+    const pB = e.p2;
+    if (len(sub(pB, pA)) < 0.2) continue;
+    for (const pt of resolvedPoints) {
+      if (pt.id === e.a || pt.id === e.b) continue;
+      const isExplicitMid =
+        pt.def.k === 'mid' &&
+        ((pt.def.a === e.a && pt.def.b === e.b) || (pt.def.a === e.b && pt.def.b === e.a));
+      let isGeoMid = false;
+      if (!isExplicitMid) {
+        const proj = projectPointOnLine(pt.coords, pA, pB);
+        if (proj.dist < 0.03 && Math.abs(proj.t - 0.5) < 0.02) {
+          isGeoMid = true;
+        }
+      }
+      if (isExplicitMid || isGeoMid) {
+        const edgeKey = e.a < e.b ? `${pt.id}:${e.a}-${e.b}` : `${pt.id}:${e.b}-${e.a}`;
+        if (seenMids.has(edgeKey)) continue;
+        seenMids.add(edgeKey);
+        const tickCount: 1 | 2 = (tickGroupCounter % 2 === 0 ? 1 : 2);
+        tickGroupCounter++;
+        equalTicks.push({ p1: pA, p2: pt.coords, count: tickCount });
+        equalTicks.push({ p1: pt.coords, p2: pB, count: tickCount });
+        midpointEdgeRecords.push({ midPt: pt, aId: e.a, bId: e.b, pA, pB });
+        autoSummary.push(`Trung điểm ${pt.label} (${e.a}${pt.label} = ${pt.label}${e.b})`);
+      }
+    }
+  }
+
+  // Auto Perpendicular Bisector detection: any edge (M, P) perpendicular to edge (A, B) at midpoint M
+  const bisectors: ResolvedBisector[] = [];
+  const seenBisectors = new Set<string>();
+  for (const rec of midpointEdgeRecords) {
+    const abDir = unit(sub(rec.pB, rec.pA));
+    for (const e of edges) {
+      const otherId = e.a === rec.midPt.id ? e.b : e.b === rec.midPt.id ? e.a : null;
+      if (!otherId || otherId === rec.aId || otherId === rec.bId) continue;
+      const pOther = coordsMap.get(otherId);
+      if (!pOther) continue;
+      const mpVec = sub(pOther, rec.midPt.coords);
+      if (len(mpVec) < 0.15) continue;
+      const cosPerp = Math.abs(dot(unit(mpVec), abDir));
+      if (cosPerp < 0.045) {
+        const bKey = `${otherId}-${rec.midPt.id}:${rec.aId}-${rec.bId}`;
+        if (seenBisectors.has(bKey)) continue;
+        seenBisectors.add(bKey);
+        pushRightAngle(rec.midPt.id, otherId, rec.aId, rec.midPt.coords, pOther, rec.pA, true);
+        bisectors.push({
+          p1: rec.midPt.coords,
+          p2: pOther,
+          lineLabel: `${otherId}${rec.midPt.label}`,
+          baseLabel: `${rec.aId}${rec.bId}`,
+          midpointId: rec.midPt.id,
+        });
+        autoSummary.push(`Trung trực ${otherId}${rec.midPt.label} của ${rec.aId}${rec.bId}`);
+      }
+    }
+  }
 
   // Highlight line segments
   const highlightSegments: [V3, V3][] = (doc.highlightLines ?? [])
@@ -290,6 +446,9 @@ export function resolveGeometryDoc(doc: GeometryDoc): ResolvedGeometryDoc {
     sections,
     arrows,
     rightAngles,
+    equalTicks,
+    bisectors,
+    autoSummary,
     intersections: doc.intersections ?? [],
     highlightSegments,
   };

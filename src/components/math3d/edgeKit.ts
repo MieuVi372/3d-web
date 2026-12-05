@@ -5,6 +5,7 @@ import { createLabelSprite } from '../../utils/threeHelpers';
 
 export interface EdgeKitOptions {
   showCoordinates: boolean;
+  showLengths?: boolean;
   hiddenLineDepth: boolean;
   selectedVertexIds?: string[];
   hoveredEdgeIndex?: number | null;
@@ -312,12 +313,12 @@ export function buildGeometryVisuals(
     5
   );
 
-  // 4. Right-angle perpendicular square markers (3 crisp short cylinders)
+  // 4. Right-angle perpendicular square markers (auto + explicit)
   const rightMat = new THREE.MeshStandardMaterial({
     color: 0x22d3ee,
     emissive: 0x22d3ee,
-    emissiveIntensity: 0.4,
-    roughness: 0.4,
+    emissiveIntensity: 0.45,
+    roughness: 0.35,
   });
   resolved.rightAngles.forEach((ra) => {
     const uA = unit(sub(ra.pA, ra.pVertex));
@@ -333,11 +334,104 @@ export function buildGeometryVisuals(
       [p2, pCorner],
     ].forEach(([s, e]) => {
       const mesh = new THREE.Mesh(unitCylGeo, rightMat);
-      setCylinderMatrix(m4, s, e, 0.016);
+      setCylinderMatrix(m4, s, e, 0.017);
       mesh.applyMatrix4(m4);
       group.add(mesh);
     });
   });
+
+  // 4b. Equal-length tick marks (| / ||) on segments split at midpoint
+  if (resolved.equalTicks.length > 0) {
+    const tickMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xfacc15,
+      emissiveIntensity: 0.55,
+      roughness: 0.35,
+    });
+    const m4 = new THREE.Matrix4();
+    resolved.equalTicks.forEach((tk) => {
+      const p1 = new THREE.Vector3(...tk.p1);
+      const p2 = new THREE.Vector3(...tk.p2);
+      const segVec = p2.clone().sub(p1);
+      const segLen = segVec.length();
+      if (segLen < 0.2) return;
+      const dir = segVec.normalize();
+      // Find a clean orthogonal vector for tick bar
+      const ref = Math.abs(dir.y) < 0.85 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+      const ortho = new THREE.Vector3().crossVectors(dir, ref).normalize();
+      const mid = p1.clone().add(p2).multiplyScalar(0.5);
+      const offsets = tk.count === 2 ? [-0.045, 0.045] : [0];
+      offsets.forEach((off) => {
+        const center = mid.clone().addScaledVector(dir, off);
+        const tA = center.clone().addScaledVector(ortho, 0.11);
+        const tB = center.clone().addScaledVector(ortho, -0.11);
+        const tickMesh = new THREE.Mesh(unitCylGeo, tickMat);
+        setCylinderMatrix(m4, tA, tB, 0.015);
+        tickMesh.applyMatrix4(m4);
+        group.add(tickMesh);
+      });
+    });
+  }
+
+  // 4c. Auto-detected Perpendicular Bisector highlights & badges
+  if (resolved.bisectors.length > 0) {
+    const bisMat = new THREE.MeshStandardMaterial({
+      color: 0x34d399,
+      emissive: 0x10b981,
+      emissiveIntensity: 0.6,
+      roughness: 0.3,
+    });
+    const m4 = new THREE.Matrix4();
+    resolved.bisectors.forEach((bis) => {
+      const a = new THREE.Vector3(...bis.p1);
+      const b = new THREE.Vector3(...bis.p2);
+      const bar = new THREE.Mesh(unitCylGeo, bisMat);
+      setCylinderMatrix(m4, a, b, 0.032);
+      bar.applyMatrix4(m4);
+      bar.renderOrder = 3;
+      group.add(bar);
+
+      const mid = a.clone().add(b).multiplyScalar(0.5);
+      const lbl = createLabelSprite(`⊥ Trung trực ${bis.baseLabel}`, {
+        fontSize: 36,
+        textColor: '#6ee7b7',
+        bgColor: 'rgba(6, 78, 59, 0.88)',
+        borderColor: '#10b981',
+        borderWidth: 2,
+        width: 520,
+        height: 150,
+        scale: [1.05, 0.3, 1],
+      });
+      lbl.position.copy(mid).add(new THREE.Vector3(0, 0.22, 0));
+      lbl.renderOrder = 8;
+      group.add(lbl);
+    });
+  }
+
+  // 4d. Optional edge length labels
+  if (options.showLengths) {
+    resolved.edges.forEach((edge) => {
+      if (edge.role === 'aux') return;
+      const p1 = new THREE.Vector3(...edge.p1);
+      const p2 = new THREE.Vector3(...edge.p2);
+      const d = p1.distanceTo(p2);
+      if (d < 0.2) return;
+      const mid = p1.clone().add(p2).multiplyScalar(0.5);
+      const lbl = createLabelSprite(d.toFixed(2), {
+        fontSize: 38,
+        textColor: '#bae6fd',
+        bgColor: 'rgba(15, 23, 42, 0.82)',
+        borderColor: '#0284c7',
+        borderWidth: 1.5,
+        width: 240,
+        height: 120,
+        scale: [0.46, 0.23, 1],
+      });
+      lbl.position.copy(mid).add(new THREE.Vector3(0, 0.14, 0));
+      lbl.renderOrder = 7;
+      group.add(lbl);
+    });
+  }
 
   // 5. Vector arrows (Shaft cylinder + Cone head + Label)
   resolved.arrows.forEach((arr) => {
@@ -464,8 +558,13 @@ export function buildGeometryVisuals(
     group.add(lbl);
   });
 
-  // Dispose unused unitCylGeo if no batches were created
-  if (instancedBatches.length === 0 && resolved.rightAngles.length === 0) {
+  // Dispose unused unitCylGeo if no meshes used it
+  if (
+    instancedBatches.length === 0 &&
+    resolved.rightAngles.length === 0 &&
+    resolved.equalTicks.length === 0 &&
+    resolved.bisectors.length === 0
+  ) {
     unitCylGeo.dispose();
   }
 

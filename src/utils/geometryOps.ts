@@ -174,3 +174,39 @@ export function sectionPolygon(pl: Plane, pts: V3[], edges: [number, number][]):
     return Math.atan2(dot(da, e2), dot(da, e1)) - Math.atan2(dot(db, e2), dot(db, e1));
   });
 }
+
+// ---------------------------------------------------------------------------
+// Hình chiếu vuông góc lên đường thẳng & đơn giản hoá nét vẽ tay
+// ---------------------------------------------------------------------------
+
+/** Hình chiếu vuông góc của điểm P lên đường thẳng AB và tham số t (t=0 tại A, t=1 tại B). */
+export function projectPointOnLine(p: V3, a: V3, b: V3): { foot: V3; t: number; dist: number } {
+  const ab = sub(b, a);
+  const abSq = dot(ab, ab);
+  if (abSq < 1e-12) return { foot: [...a], t: 0, dist: len(sub(p, a)) };
+  const t = dot(sub(p, a), ab) / abSq;
+  const foot = lerp3(a, b, t);
+  return { foot, t, dist: len(sub(p, foot)) };
+}
+
+/** Ramer-Douglas-Peucker simplification for 3D freehand strokes. */
+export function simplifyStroke3D(pts: V3[], epsilon = 0.24): V3[] {
+  if (pts.length <= 2) return pts;
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  let maxDist = 0;
+  let index = 0;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const { dist } = projectPointOnLine(pts[i], first, last);
+    if (dist > maxDist) {
+      maxDist = dist;
+      index = i;
+    }
+  }
+  if (maxDist > epsilon) {
+    const left = simplifyStroke3D(pts.slice(0, index + 1), epsilon);
+    const right = simplifyStroke3D(pts.slice(index), epsilon);
+    return [...left.slice(0, -1), ...right];
+  }
+  return [first, last];
+}

@@ -18,7 +18,10 @@ import {
   Scissors,
   Box,
   MousePointer,
-  Crosshair
+  Crosshair,
+  Ruler,
+  PenTool,
+  CornerDownRight
 } from 'lucide-react';
 import { sound } from '../utils/soundEffects';
 import { GEOMETRY_PROBLEMS } from '../data/geometryProblemsData';
@@ -32,7 +35,7 @@ import {
   problemToGeometryDoc,
   resolveGeometryDoc,
 } from '../utils/geometryDoc';
-import { V3, convexHull } from '../utils/geometryOps';
+import { V3, add, convexHull, cross, len, mul, sub, unit } from '../utils/geometryOps';
 import {
   CurvedSurfacesPayload,
   DrawTool,
@@ -246,6 +249,13 @@ export const MathIntersection3D: React.FC = () => {
 
   const handleSelectVertex = useCallback(
     (id: string) => {
+      if (activeTool === 'drop_perp') {
+        setSelectedVertexIds([id]);
+        sound.playClick();
+        setDrawNotice(`Đã chọn đỉnh ${id}. Giờ hãy nhấp vào một cạnh (VD: AB) để hạ đường vuông góc ⊥!`);
+        return;
+      }
+
       if (activeTool === 'add_edge') {
         setSelectedVertexIds((prev) => {
           if (prev.length === 0) {
@@ -259,7 +269,7 @@ export const MathIntersection3D: React.FC = () => {
             return { ...doc, edges: [...doc.edges, { a: first, b: id }] };
           });
           sound.playSuccess();
-          setDrawNotice(`Đã nối cạnh ${first}${id}.`);
+          setDrawNotice(`Đã nối cạnh ${first}${id} — hệ thống tự kiểm tra vuông góc / trung trực.`);
           return [];
         });
         return;
@@ -289,6 +299,145 @@ export const MathIntersection3D: React.FC = () => {
       }
     },
     [activeTool, commitDrawDoc]
+  );
+
+  const handleDropPerp = useCallback(
+    (pointId: string, a: string, b: string) => {
+      if (pointId === a || pointId === b) {
+        setDrawNotice(`Đỉnh ${pointId} đã nằm trên cạnh ${a}${b}. Hãy chọn đỉnh khác!`);
+        return;
+      }
+      let footId = '';
+      commitDrawDoc((prev) => {
+        footId = nextVertexId(prev.points);
+        const nextPoints: DocPoint[] = [
+          ...prev.points,
+          {
+            id: footId,
+            label: footId,
+            def: { k: 'perpFoot', p: pointId, a, b },
+            role: `Chân ⊥ từ ${pointId} xuống ${a}${b}`,
+          },
+        ];
+        const nextEdges: DocEdge[] = [...prev.edges];
+        if (!edgeExists(nextEdges, pointId, footId)) {
+          nextEdges.push({ a: pointId, b: footId, role: 'aux' });
+        }
+        return { ...prev, points: nextPoints, edges: nextEdges };
+      });
+      setSelectedVertexIds([]);
+      sound.playSuccess();
+      setDrawNotice(`Đã hạ đường vuông góc ${pointId}${footId} ⊥ ${a}${b} (tự động gắn ký hiệu 90°).`);
+    },
+    [commitDrawDoc]
+  );
+
+  const handleBuildPerpBisector = useCallback(
+    (a: string, b: string, wp: WorkPlaneKind) => {
+      const resolvedNow = resolveGeometryDoc(drawDoc);
+      const pA = resolvedNow.coordsMap.get(a);
+      const pB = resolvedNow.coordsMap.get(b);
+      if (!pA || !pB) return;
+
+      const midCoord: V3 = [(pA[0] + pB[0]) / 2, (pA[1] + pB[1]) / 2, (pA[2] + pB[2]) / 2];
+      const abDir = unit(sub(pB, pA));
+      const planeNormal: V3 = wp === 'oxy' ? [0, 0, 1] : wp === 'oyz' ? [1, 0, 0] : [0, 1, 0];
+      let perpDir = cross(abDir, planeNormal);
+      if (len(perpDir) < 0.15) {
+        perpDir = cross(abDir, [0, 1, 0]);
+        if (len(perpDir) < 0.15) perpDir = cross(abDir, [1, 0, 0]);
+      }
+      const pEndCoord = add(midCoord, mul(unit(perpDir), 1.8));
+
+      let midLabel = '';
+      let endLabel = '';
+      commitDrawDoc((prev) => {
+        // Reuse existing midpoint of (a, b) if already present
+        const existingMid = prev.points.find(
+          (pt) => pt.def.k === 'mid' && ((pt.def.a === a && pt.def.b === b) || (pt.def.a === b && pt.def.b === a))
+        );
+        const nextPoints = [...prev.points];
+        if (existingMid) {
+          midLabel = existingMid.id;
+        } else {
+          midLabel = nextVertexId(nextPoints);
+          nextPoints.push({
+            id: midLabel,
+            label: midLabel,
+            def: { k: 'mid', a, b },
+            role: `Trung điểm ${a}${b}`,
+          });
+        }
+        endLabel = nextVertexId(nextPoints);
+        nextPoints.push({
+          id: endLabel,
+          label: endLabel,
+          def: { k: 'free', p: [Number(pEndCoord[0].toFixed(2)), Number(pEndCoord[1].toFixed(2)), Number(pEndCoord[2].toFixed(2))] },
+          role: `Trên trung trực ${a}${b}`,
+        });
+        const nextEdges = [...prev.edges];
+        if (!edgeExists(nextEdges, midLabel, endLabel)) {
+          nextEdges.push({ a: midLabel, b: endLabel });
+        }
+        return { ...prev, points: nextPoints, edges: nextEdges };
+      });
+      sound.playSuccess();
+      setDrawNotice(
+        `Đã dựng đường trung trực ${endLabel}${midLabel} của ${a}${b} (tự động gắn 90° & gạch bằng nhau).`
+      );
+    },
+    [commitDrawDoc, drawDoc]
+  );
+
+  const handleCompleteFreehandStroke = useCallback(
+    (vertices: V3[], closed: boolean) => {
+      if (vertices.length < 2) return;
+      let createdLabels: string[] = [];
+      commitDrawDoc((prev) => {
+        const resolvedPrev = resolveGeometryDoc(prev);
+        const nextPoints = [...prev.points];
+        const nextEdges = [...prev.edges];
+        const strokeIds: string[] = [];
+
+        for (const v of vertices) {
+          // Snap onto nearby existing point if close (< 0.38)
+          const near = resolvedPrev.points.find(
+            (ep) => Math.hypot(ep.coords[0] - v[0], ep.coords[1] - v[1], ep.coords[2] - v[2]) < 0.38
+          );
+          if (near) {
+            strokeIds.push(near.id);
+          } else {
+            const newId = nextVertexId(nextPoints);
+            nextPoints.push({ id: newId, label: newId, def: { k: 'free', p: v } });
+            strokeIds.push(newId);
+            createdLabels.push(newId);
+          }
+        }
+
+        for (let i = 0; i + 1 < strokeIds.length; i++) {
+          const u = strokeIds[i];
+          const w = strokeIds[i + 1];
+          if (u !== w && !edgeExists(nextEdges, u, w)) {
+            nextEdges.push({ a: u, b: w });
+          }
+        }
+        if (closed && strokeIds.length >= 3) {
+          const first = strokeIds[0];
+          const last = strokeIds[strokeIds.length - 1];
+          if (first !== last && !edgeExists(nextEdges, last, first)) {
+            nextEdges.push({ a: last, b: first });
+          }
+        }
+        return { ...prev, points: nextPoints, edges: nextEdges };
+      });
+      sound.playSuccess();
+      setDrawNotice(
+        closed
+          ? `Đã nhận diện nét vẽ tay khép kín (${vertices.length} đỉnh${createdLabels.length ? `: +${createdLabels.join(', ')}` : ''}) & tự động đánh dấu vuông góc nếu có!`
+          : `Đã chuyển nét vẽ tay thành ${vertices.length - 1} đoạn thẳng (${createdLabels.join(', ') || 'nối đỉnh sẵn có'}).`
+      );
+    },
+    [commitDrawDoc]
   );
 
   const handleClickEdge = useCallback(
@@ -473,8 +622,10 @@ export const MathIntersection3D: React.FC = () => {
   const [isChecklistOpen, setIsChecklistOpen] = useState<boolean>(false);
   const [autoRotate, setAutoRotate] = useState<boolean>(true);
   const [showCoordinates, setShowCoordinates] = useState<boolean>(false);
+  const [showLengths, setShowLengths] = useState<boolean>(false);
   const [hiddenLineDepth, setHiddenLineDepth] = useState<boolean>(true);
   const [resetSignal, setResetSignal] = useState<number>(0);
+  const [hoverInfo, setHoverInfo] = useState<string | null>(null);
 
   // --- Compute Analytical Intersection for Mode 4 (Surfaces) ---
   const calculationResult: IntersectionResult = useMemo(() => {
@@ -861,9 +1012,12 @@ export const MathIntersection3D: React.FC = () => {
                 <div className="grid grid-cols-3 gap-2">
                   {[
                     { id: 'orbit' as const, label: 'Xoay nhìn', icon: <MousePointer className="w-3.5 h-3.5" /> },
+                    { id: 'freehand' as const, label: 'Vẽ tay ✍️', icon: <PenTool className="w-3.5 h-3.5" /> },
                     { id: 'add_point' as const, label: 'Chấm đỉnh', icon: <Crosshair className="w-3.5 h-3.5" /> },
                     { id: 'add_edge' as const, label: 'Nối cạnh', icon: <Plus className="w-3.5 h-3.5" /> },
                     { id: 'split_edge' as const, label: 'Chia cạnh', icon: <Scissors className="w-3.5 h-3.5" /> },
+                    { id: 'drop_perp' as const, label: 'Vuông góc ⊥', icon: <CornerDownRight className="w-3.5 h-3.5" /> },
+                    { id: 'perp_bisector' as const, label: 'Trung trực', icon: <Ruler className="w-3.5 h-3.5" /> },
                     { id: 'add_plane' as const, label: 'Mặt cắt 3đ', icon: <Layers className="w-3.5 h-3.5" /> },
                     { id: 'move_point' as const, label: 'Kéo đỉnh', icon: <Move className="w-3.5 h-3.5" /> },
                   ].map((tool) => (
@@ -1328,6 +1482,7 @@ export const MathIntersection3D: React.FC = () => {
               surfaces={surfacesPayload}
               autoRotate={autoRotate}
               showCoordinates={showCoordinates}
+              showLengths={showLengths}
               hiddenLineDepth={hiddenLineDepth}
               activeTool={subMode === 'draw' ? activeTool : 'orbit'}
               workPlane={workPlane}
@@ -1338,10 +1493,14 @@ export const MathIntersection3D: React.FC = () => {
               onMoveFreePoint={handleMoveFreePoint}
               onSelectVertex={handleSelectVertex}
               onClickEdge={handleClickEdge}
+              onBuildPerpBisector={handleBuildPerpBisector}
+              onDropPerp={handleDropPerp}
+              onCompleteFreehandStroke={handleCompleteFreehandStroke}
+              onHoverInfo={setHoverInfo}
             />
 
-            {/* Top-left Mode Status Badge */}
-            <div className="absolute top-4 left-4 flex flex-col gap-1 pointer-events-none max-w-[75%]">
+            {/* Top-left Mode Status Badge + Live Hover Measurement */}
+            <div className="absolute top-4 left-4 flex flex-col gap-1 pointer-events-none max-w-[70%]">
               <span
                 className={`px-3 py-1 rounded-full text-xs font-bold bg-slate-900/90 border shadow-lg flex items-center gap-1.5 backdrop-blur-md ${viewportBadge.titleClass}`}
               >
@@ -1349,13 +1508,13 @@ export const MathIntersection3D: React.FC = () => {
                 <span className="truncate">{viewportBadge.title}</span>
               </span>
               <span className="text-[11px] font-mono text-slate-300 bg-slate-900/80 px-2.5 py-0.5 rounded-md backdrop-blur-md border border-slate-700/50 truncate">
-                {viewportBadge.sub}
+                {hoverInfo || viewportBadge.sub}
               </span>
             </div>
 
-            {/* Top-right Depth / Coordinate Display Toggles */}
+            {/* Top-right Depth / Coordinate / Length Display Toggles */}
             {subMode !== 'surfaces' && (
-              <div className="absolute top-4 right-4 flex items-center gap-1.5">
+              <div className="absolute top-4 right-4 flex items-center gap-1.5 flex-wrap justify-end">
                 <button
                   onClick={() => {
                     sound.playClick();
@@ -1368,6 +1527,21 @@ export const MathIntersection3D: React.FC = () => {
                   }`}
                 >
                   (x;y;z)
+                </button>
+                <button
+                  onClick={() => {
+                    sound.playClick();
+                    setShowLengths((v) => !v);
+                  }}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold backdrop-blur-md border transition flex items-center gap-1 shadow-lg ${
+                    showLengths
+                      ? 'bg-amber-600/35 text-amber-200 border-amber-400/50'
+                      : 'bg-slate-900/80 text-slate-300 border-slate-700 hover:bg-slate-800'
+                  }`}
+                  title="Hiện số đo độ dài cạnh trên hình 3D"
+                >
+                  <Ruler className="w-3.5 h-3.5" />
+                  <span>Độ dài</span>
                 </button>
                 <button
                   onClick={() => {
@@ -1473,6 +1647,31 @@ export const MathIntersection3D: React.FC = () => {
                   {resolvedDrawDoc.edges.length} cạnh 3D đang hiển thị
                 </span>
               </div>
+
+              {/* Live Auto-Detected Geometric Markers (Vuông góc / Trung trực / Trung điểm) */}
+              {resolvedDrawDoc.autoSummary.length > 0 && (
+                <div className="flex flex-col gap-1.5 p-2.5 rounded-2xl bg-cyan-950/30 border border-cyan-500/30">
+                  <span className="text-[10px] font-bold text-cyan-300 uppercase tracking-wider">
+                    Tự động phát hiện & đánh dấu ({resolvedDrawDoc.autoSummary.length})
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {resolvedDrawDoc.autoSummary.map((item, idx) => (
+                      <span
+                        key={idx}
+                        className={`px-2 py-0.5 rounded-lg text-[11px] font-mono border ${
+                          item.startsWith('Trung trực')
+                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                            : item.startsWith('⊥')
+                              ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35'
+                              : 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+                        }`}
+                      >
+                        {item}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-40 overflow-y-auto">
                 {resolvedDrawDoc.points.map((pt) => (
                   <div

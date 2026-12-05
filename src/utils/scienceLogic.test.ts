@@ -875,3 +875,52 @@ test('LabPhysics: Graduation mL ticks, Newton heating/cooling, pH estimation, an
   assert.equal(isIndicatorClear('phenolphthalein', 7), true);
   assert.equal(isIndicatorClear('phenolphthalein', 10), false);
 });
+
+test('Geometry Auto-Markers: perpFoot, auto right-angles, equal ticks, perpendicular bisector, and simplifyStroke3D', async () => {
+  const { projectPointOnLine, simplifyStroke3D } = await import('./geometryOps.ts');
+  const { resolveGeometryDoc } = await import('./geometryDoc.ts');
+
+  // Projection of P(1, 2, 0) onto AB from A(0, 0, 0) to B(4, 0, 0)
+  const proj = projectPointOnLine([1, 2, 0], [0, 0, 0], [4, 0, 0]);
+  assert.ok(Math.abs(proj.foot[0] - 1) < 1e-6);
+  assert.ok(Math.abs(proj.foot[1]) < 1e-6);
+  assert.ok(Math.abs(proj.dist - 2) < 1e-6);
+
+  // Freehand stroke simplification preserves corners while dropping collinear jitter
+  const stroke: [number, number, number][] = [
+    [0, 0, 0],
+    [1, 0.03, 0],
+    [2, -0.02, 0],
+    [3, 0, 0],
+    [3, 0, 2],
+  ];
+  const simplified = simplifyStroke3D(stroke, 0.15);
+  assert.equal(simplified.length, 3, 'L-shaped stroke simplifies to 3 key corners');
+
+  // Auto-detection: midpoint M on AB + perpendicular bisector PM + altitude foot H from Q onto AB
+  const doc = {
+    points: [
+      { id: 'A', label: 'A', def: { k: 'free' as const, p: [-2, 0, 0] as [number, number, number] } },
+      { id: 'B', label: 'B', def: { k: 'free' as const, p: [2, 0, 0] as [number, number, number] } },
+      { id: 'M', label: 'M', def: { k: 'mid' as const, a: 'A', b: 'B' } },
+      { id: 'P', label: 'P', def: { k: 'free' as const, p: [0, 2, 0] as [number, number, number] } },
+      { id: 'Q', label: 'Q', def: { k: 'free' as const, p: [-1, 1.5, 0] as [number, number, number] } },
+      { id: 'H', label: 'H', def: { k: 'perpFoot' as const, p: 'Q', a: 'A', b: 'B' } },
+    ],
+    edges: [
+      { a: 'A', b: 'B' },
+      { a: 'M', b: 'P' },
+      { a: 'Q', b: 'H', role: 'aux' as const },
+    ],
+    planes: [],
+  };
+
+  const resolved = resolveGeometryDoc(doc);
+  const footH = resolved.coordsMap.get('H');
+  assert.ok(footH && Math.abs(footH[0] - -1) < 1e-6 && Math.abs(footH[1]) < 1e-6);
+  assert.equal(resolved.equalTicks.length, 2, 'Midpoint M splits AB into 2 equal-tick segments');
+  assert.equal(resolved.bisectors.length, 1, 'PM perpendicular to AB at midpoint M is detected as bisector');
+  assert.ok(resolved.rightAngles.length >= 2, 'Auto-detects both perpFoot H and bisector right angle at M');
+  assert.ok(resolved.autoSummary.some((s) => s.includes('Trung trực')));
+  assert.ok(resolved.autoSummary.some((s) => s.includes('⊥ Tại H')));
+});

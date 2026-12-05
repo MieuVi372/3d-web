@@ -1,16 +1,19 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { GeometryDoc, resolveGeometryDoc } from '../../utils/geometryDoc';
-import { V3 } from '../../utils/geometryOps';
+import { V3, simplifyStroke3D } from '../../utils/geometryOps';
 import { createEduRenderer, disposeHierarchy } from '../../utils/threeHelpers';
 import { buildGeometryVisuals, EdgeKitHandle } from './edgeKit';
 
 export type DrawTool =
   | 'orbit'
+  | 'freehand'
   | 'add_point'
   | 'add_edge'
   | 'split_edge'
   | 'add_plane'
+  | 'perp_bisector'
+  | 'drop_perp'
   | 'move_point';
 
 export type WorkPlaneKind = 'oxz' | 'oxy' | 'oyz';
@@ -38,6 +41,7 @@ export interface GeometryStageProps {
   surfaces?: CurvedSurfacesPayload | null;
   autoRotate: boolean;
   showCoordinates: boolean;
+  showLengths?: boolean;
   hiddenLineDepth: boolean;
   activeTool: DrawTool;
   workPlane: WorkPlaneKind;
@@ -48,6 +52,10 @@ export interface GeometryStageProps {
   onMoveFreePoint?: (id: string, coords: V3) => void;
   onSelectVertex?: (id: string) => void;
   onClickEdge?: (a: string, b: string, ratioT: number) => void;
+  onBuildPerpBisector?: (a: string, b: string, workPlane: WorkPlaneKind) => void;
+  onDropPerp?: (pointId: string, a: string, b: string) => void;
+  onCompleteFreehandStroke?: (vertices: V3[], closed: boolean) => void;
+  onHoverInfo?: (info: string | null) => void;
 }
 
 function snapHalf(v: number): number {
@@ -157,6 +165,14 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
     scene.add(prevMesh);
     previewLineRef.current = prevMesh;
 
+    // Live freehand sketch trail line
+    const freehandGeo = new THREE.BufferGeometry();
+    const freehandMat = new THREE.LineBasicMaterial({ color: 0x34d399 });
+    const freehandLine = new THREE.Line(freehandGeo, freehandMat);
+    freehandLine.visible = false;
+    freehandLine.renderOrder = 11;
+    scene.add(freehandLine);
+
     const contentGroup = new THREE.Group();
     scene.add(contentGroup);
     contentGroupRef.current = contentGroup;
@@ -165,10 +181,20 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
     let isOrbitDragging = false;
+    let isFreehandDrawing = false;
+    let freehandPts: V3[] = [];
     let draggingPointId: string | null = null;
     let downPos = { x: 0, y: 0 };
     let lastPos = { x: 0, y: 0 };
     let lastInteract = 0;
+    let lastHoverText: string | null = null;
+
+    const emitHover = (text: string | null) => {
+      if (text !== lastHoverText) {
+        lastHoverText = text;
+        propsRef.current.onHoverInfo?.(text);
+      }
+    };
 
     const getWorkPlaneObj = (): THREE.Plane => {
       const p = propsRef.current;
@@ -188,12 +214,45 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
       return [clampCoord(hit.x), clampCoord(hit.y), clampCoord(hit.z)];
     };
 
+    const updateFreehandTrail = (pts: V3[]) => {
+      if (pts.length < 2) {
+        freehandLine.visible = false;
+        return;
+      }
+      const arr = new Float32Array(pts.length * 3);
+      for (let i = 0; i < pts.length; i++) {
+        arr[i * 3] = pts[i][0];
+        arr[i * 3 + 1] = pts[i][1] + 0.02;
+        arr[i * 3 + 2] = pts[i][2];
+      }
+      freehandGeo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+      freehandGeo.computeBoundingSphere();
+      freehandLine.visible = true;
+    };
+
     const onPointerDown = (e: PointerEvent) => {
       downPos = { x: e.clientX, y: e.clientY };
       lastPos = { x: e.clientX, y: e.clientY };
       lastInteract = Date.now();
 
       const cur = propsRef.current;
+      // Right-click always orbits seamlessly even when drawing tools are selected
+      if (e.button === 2) {
+        isOrbitDragging = true;
+        return;
+      }
+
+      if (cur.activeTool === 'freehand') {
+        const pt = raycastWorkPlane(e.clientX, e.clientY, false);
+        if (pt) {
+          isFreehandDrawing = true;
+          freehandPts = [pt];
+          updateFreehandTrail(freehandPts);
+          canvas.setPointerCapture(e.pointerId);
+          return;
+        }
+      }
+
       if (cur.activeTool === 'move_point' && kitRef.current) {
         const rect = canvas.getBoundingClientRect();
         ndc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
@@ -213,10 +272,25 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
     const onPointerMove = (e: PointerEvent) => {
       const cur = propsRef.current;
 
+      if (isFreehandDrawing) {
+        const pt = raycastWorkPlane(e.clientX, e.clientY, false);
+        if (pt) {
+          const prev = freehandPts[freehandPts.length - 1];
+          const stepDist = prev ? Math.hypot(pt[0] - prev[0], pt[1] - prev[1], pt[2] - prev[2]) : 99;
+          if (stepDist >= 0.08) {
+            freehandPts.push(pt);
+            updateFreehandTrail(freehandPts);
+          }
+        }
+        lastInteract = Date.now();
+        return;
+      }
+
       if (draggingPointId) {
         const pt = raycastWorkPlane(e.clientX, e.clientY, !e.shiftKey);
         if (pt) {
           cur.onMoveFreePoint?.(draggingPointId, pt);
+          emitHover(`Đang kéo ${draggingPointId}(${pt[0].toFixed(1)}; ${pt[1].toFixed(1)}; ${pt[2].toFixed(1)})`);
         }
         lastInteract = Date.now();
         return;
@@ -233,9 +307,40 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
         return;
       }
 
+      // Live Hover Inspection on vertices & edges
+      if (kitRef.current && resolvedRef.current) {
+        const rect = canvas.getBoundingClientRect();
+        ndc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+        ndc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+        raycaster.setFromCamera(ndc, camera);
+        const vHits = raycaster.intersectObjects(kitRef.current.vertexMeshes, false);
+        if (vHits.length > 0) {
+          const vId = vHits[0].object.userData.vertexId as string;
+          const pt = resolvedRef.current.points.find((p) => p.id === vId);
+          if (pt) {
+            emitHover(
+              `Đỉnh ${pt.label} (${pt.coords[0].toFixed(1)}; ${pt.coords[1].toFixed(1)}; ${pt.coords[2].toFixed(1)})${pt.role ? ` • ${pt.role}` : ''}`
+            );
+          }
+        } else {
+          const eHits = raycaster.intersectObjects(kitRef.current.edgeHitboxes, false);
+          if (eHits.length > 0) {
+            const { a, b } = eHits[0].object.userData as { a: string; b: string };
+            const cA = resolvedRef.current.coordsMap.get(a);
+            const cB = resolvedRef.current.coordsMap.get(b);
+            if (cA && cB) {
+              const d = Math.hypot(cB[0] - cA[0], cB[1] - cA[1], cB[2] - cA[2]);
+              emitHover(`Cạnh ${a}${b} • Độ dài = ${d.toFixed(2)}`);
+            }
+          } else {
+            emitHover(null);
+          }
+        }
+      }
+
       // Snap cursor preview when drawing
-      if (cur.activeTool === 'add_point' || cur.activeTool === 'add_edge') {
-        const pt = raycastWorkPlane(e.clientX, e.clientY, !e.shiftKey);
+      if (cur.activeTool === 'add_point' || cur.activeTool === 'add_edge' || cur.activeTool === 'freehand') {
+        const pt = raycastWorkPlane(e.clientX, e.clientY, cur.activeTool !== 'freehand' && !e.shiftKey);
         if (pt) {
           snapRing.visible = true;
           snapRing.position.set(pt[0], pt[1] + 0.01, pt[2]);
@@ -270,6 +375,37 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      if (isFreehandDrawing) {
+        isFreehandDrawing = false;
+        freehandLine.visible = false;
+        try {
+          canvas.releasePointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
+        if (freehandPts.length >= 2) {
+          const first = freehandPts[0];
+          const last = freehandPts[freehandPts.length - 1];
+          const closeDist = Math.hypot(last[0] - first[0], last[1] - first[1], last[2] - first[2]);
+          const isClosed = freehandPts.length >= 8 && closeDist < 0.65;
+          const rawSimplified = simplifyStroke3D(isClosed ? freehandPts.slice(0, -1) : freehandPts, 0.28);
+          const snappedVerts: V3[] = rawSimplified.map((v) => [snapHalf(v[0]), snapHalf(v[1]), snapHalf(v[2])]);
+          // Deduplicate consecutive snapped vertices
+          const cleaned: V3[] = [];
+          for (const sv of snappedVerts) {
+            const prev = cleaned[cleaned.length - 1];
+            if (!prev || Math.hypot(sv[0] - prev[0], sv[1] - prev[1], sv[2] - prev[2]) > 0.25) {
+              cleaned.push(sv);
+            }
+          }
+          if (cleaned.length >= 2) {
+            propsRef.current.onCompleteFreehandStroke?.(cleaned, isClosed && cleaned.length >= 3);
+          }
+        }
+        freehandPts = [];
+        return;
+      }
+
       if (draggingPointId) {
         draggingPointId = null;
         try {
@@ -283,6 +419,7 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
       isOrbitDragging = false;
       lastInteract = Date.now();
 
+      if (e.button === 2) return;
       const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
       if (dist >= 6) return; // Dragged camera -> not a click
 
@@ -293,7 +430,13 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
       raycaster.setFromCamera(ndc, camera);
 
       // 1. Check vertex click
-      if (kitRef.current && (cur.activeTool === 'add_edge' || cur.activeTool === 'add_plane' || cur.activeTool === 'orbit')) {
+      if (
+        kitRef.current &&
+        (cur.activeTool === 'add_edge' ||
+          cur.activeTool === 'add_plane' ||
+          cur.activeTool === 'drop_perp' ||
+          cur.activeTool === 'orbit')
+      ) {
         const vHits = raycaster.intersectObjects(kitRef.current.vertexMeshes, false);
         if (vHits.length > 0) {
           cur.onSelectVertex?.(vHits[0].object.userData.vertexId);
@@ -301,12 +444,29 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
         }
       }
 
-      // 2. Check edge click for splitting (midpoint / ratio)
-      if (kitRef.current && cur.activeTool === 'split_edge') {
+      // 2. Check edge click for split_edge, perp_bisector, or drop_perp
+      if (
+        kitRef.current &&
+        (cur.activeTool === 'split_edge' ||
+          cur.activeTool === 'perp_bisector' ||
+          cur.activeTool === 'drop_perp')
+      ) {
         const eHits = raycaster.intersectObjects(kitRef.current.edgeHitboxes, false);
         if (eHits.length > 0 && resolvedRef.current) {
           const hit = eHits[0];
           const { a, b } = hit.object.userData as { a: string; b: string };
+          if (cur.activeTool === 'perp_bisector') {
+            cur.onBuildPerpBisector?.(a, b, cur.workPlane);
+            return;
+          }
+          if (cur.activeTool === 'drop_perp') {
+            if (cur.selectedVertexIds.length === 1) {
+              cur.onDropPerp?.(cur.selectedVertexIds[0], a, b);
+            } else {
+              emitHover('Hãy nhấp chọn 1 đỉnh trước, sau đó nhấp cạnh để hạ đường vuông góc!');
+            }
+            return;
+          }
           const cA = resolvedRef.current.coordsMap.get(a);
           const cB = resolvedRef.current.coordsMap.get(b);
           if (cA && cB) {
@@ -315,7 +475,6 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
             const ab = pB.clone().sub(pA);
             const lenSq = ab.lengthSq() || 1;
             const rawT = Math.max(0.1, Math.min(0.9, hit.point.clone().sub(pA).dot(ab) / lenSq));
-            // Snap to clean pedagogical fractions: 1/3, 1/2, 2/3
             const snaps = [1 / 3, 0.5, 2 / 3];
             let bestT = rawT;
             for (const s of snaps) {
@@ -396,6 +555,8 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
       snapRingMat.dispose();
       prevGeo.dispose();
       prevMat.dispose();
+      freehandGeo.dispose();
+      freehandMat.dispose();
       renderer.dispose();
     };
   }, []);
@@ -450,6 +611,7 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
       resolvedRef.current = resolved;
       const kit = buildGeometryVisuals(resolved, {
         showCoordinates: props.showCoordinates,
+        showLengths: props.showLengths,
         hiddenLineDepth: props.hiddenLineDepth,
         selectedVertexIds: props.selectedVertexIds,
       });
@@ -529,12 +691,13 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
         cg.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(p1, p2), 20, 0.04, 8, false), glowMat));
       }
     }
-  }, [props.doc, props.surfaces, props.showCoordinates, props.hiddenLineDepth, props.selectedVertexIds]);
+  }, [props.doc, props.surfaces, props.showCoordinates, props.showLengths, props.hiddenLineDepth, props.selectedVertexIds]);
 
   return (
     <div
       ref={mountRef}
       data-testid="geometry-stage-canvas"
+      onContextMenu={(e) => e.preventDefault()}
       className={`w-full h-full ${
         props.activeTool === 'orbit' ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
       }`}
