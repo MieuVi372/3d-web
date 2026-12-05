@@ -84,7 +84,7 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
   const gridHelperRef = useRef<THREE.GridHelper | null>(null);
   const snapRingRef = useRef<THREE.Mesh | null>(null);
   const previewLineRef = useRef<THREE.Mesh | null>(null);
-  const camStateRef = useRef({ yaw: 0.45, pitch: 0.32, dist: 6.2 });
+  const camStateRef = useRef({ yaw: 0.45, pitch: 0.32, dist: 6.8 });
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -606,7 +606,7 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
     };
 
     const onDblClick = () => {
-      camStateRef.current = { yaw: 0.45, pitch: 0.32, dist: 6.2 };
+      camStateRef.current = { yaw: 0.45, pitch: 0.32, dist: 6.8 };
       updateCam();
     };
 
@@ -683,7 +683,7 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
   // 3. Reset camera, align to 2D plane, or capture PNG snapshot
   useEffect(() => {
     if (!props.resetSignal) return;
-    camStateRef.current = { yaw: 0.45, pitch: 0.32, dist: 6.2 };
+    camStateRef.current = { yaw: 0.45, pitch: 0.32, dist: 6.8 };
     const cam = cameraRef.current;
     if (cam) {
       const { yaw, pitch, dist } = camStateRef.current;

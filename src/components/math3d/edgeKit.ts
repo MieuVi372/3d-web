@@ -128,8 +128,8 @@ export function buildGeometryVisuals(
         depthWrite: true,
         side: THREE.DoubleSide,
         polygonOffset: true,
-        polygonOffsetFactor: 1.5,
-        polygonOffsetUnits: 1.5,
+        polygonOffsetFactor: 3.5,
+        polygonOffsetUnits: 3.5,
       });
       const occluder = new THREE.Mesh(hullGeo, occluderMat);
       occluder.renderOrder = -1;
@@ -224,7 +224,7 @@ export function buildGeometryVisuals(
       solidVisibleSegs.push({ p1, p2, baseRadius: baseR, color: edgeColor });
       if (options.hiddenLineDepth) {
         for (const [d1, d2] of buildDashSegments(p1, p2, 0.12, 0.08)) {
-          hiddenDashSegs.push({ p1: d1, p2: d2, baseRadius: 0.018, color: edge.color || '#64748B' });
+          hiddenDashSegs.push({ p1: d1, p2: d2, baseRadius: 0.015, color: edge.color || '#64748B' });
         }
       }
     }
@@ -345,7 +345,7 @@ export function buildGeometryVisuals(
       emissive: 0x0f172a,
       emissiveIntensity: 0.12,
     }),
-    1
+    2
   );
 
   makeBatch(
@@ -357,7 +357,7 @@ export function buildGeometryVisuals(
       transparent: true,
       opacity: 0.68,
     }),
-    2
+    1
   );
 
   makeBatch(

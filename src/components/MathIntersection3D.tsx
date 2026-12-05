@@ -1240,19 +1240,19 @@ export const MathIntersection3D: React.FC = () => {
         </div>
 
         {/* ROW 2: Drawing Tools (Điểm, Cạnh, Mặt, Di chuyển + extras) & Viewport Controls */}
-        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200 flex-wrap">
-          <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-slate-200 flex-wrap">
+          <div className="flex items-center gap-1 flex-wrap">
             {[
-              { id: 'add_point' as const, label: 'Điểm', icon: <Crosshair className="w-3.5 h-3.5" /> },
-              { id: 'add_edge' as const, label: 'Cạnh', icon: <Plus className="w-3.5 h-3.5" /> },
-              { id: 'add_plane' as const, label: 'Mặt', icon: <Layers className="w-3.5 h-3.5" /> },
-              { id: 'move_point' as const, label: 'Di chuyển', icon: <Move className="w-3.5 h-3.5" /> },
-              { id: 'smart' as const, label: 'Tự do', icon: <MousePointer className="w-3.5 h-3.5" /> },
-              { id: 'freehand' as const, label: 'Vẽ nét', icon: <PenTool className="w-3.5 h-3.5" /> },
-              { id: 'paint' as const, label: 'Tô màu', icon: <Palette className="w-3.5 h-3.5" /> },
-              { id: 'extend' as const, label: 'Mở rộng tia', icon: <Maximize2 className="w-3.5 h-3.5" /> },
-              { id: 'perp_bisector' as const, label: 'Trung trực', icon: <Ruler className="w-3.5 h-3.5" /> },
-              { id: 'drop_perp' as const, label: 'Hạ ⊥', icon: <CornerDownRight className="w-3.5 h-3.5" /> },
+              { id: 'add_point' as const, label: 'Điểm', icon: <Crosshair className="w-3 h-3" /> },
+              { id: 'add_edge' as const, label: 'Cạnh', icon: <Plus className="w-3 h-3" /> },
+              { id: 'add_plane' as const, label: 'Mặt', icon: <Layers className="w-3 h-3" /> },
+              { id: 'move_point' as const, label: 'Di chuyển', icon: <Move className="w-3 h-3" /> },
+              { id: 'smart' as const, label: 'Tự do', icon: <MousePointer className="w-3 h-3" /> },
+              { id: 'freehand' as const, label: 'Vẽ nét', icon: <PenTool className="w-3 h-3" /> },
+              { id: 'paint' as const, label: 'Tô màu', icon: <Palette className="w-3 h-3" /> },
+              { id: 'extend' as const, label: 'Mở rộng', icon: <Maximize2 className="w-3 h-3" /> },
+              { id: 'perp_bisector' as const, label: 'Trung trực', icon: <Ruler className="w-3 h-3" /> },
+              { id: 'drop_perp' as const, label: 'Hạ ⊥', icon: <CornerDownRight className="w-3 h-3" /> },
             ].map((t) => {
               const isActive = (subMode === 'draw' || subMode === 'menelaus') && activeTool === t.id;
               return (
@@ -1264,7 +1264,7 @@ export const MathIntersection3D: React.FC = () => {
                     setActiveTool(t.id);
                     setSelectedVertexIds([]);
                   }}
-                  className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1 ${
+                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition flex items-center gap-1 ${
                     isActive
                       ? 'bg-orange-500 text-white shadow-sm'
                       : 'bg-slate-200 hover:bg-slate-300 text-slate-700'
@@ -1277,10 +1277,10 @@ export const MathIntersection3D: React.FC = () => {
             })}
           </div>
 
-          <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="flex items-center gap-1 flex-wrap">
             <button
               onClick={() => setShowCoordinates((v) => !v)}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition ${
+              className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition ${
                 showCoordinates ? 'bg-orange-500 text-white' : 'bg-slate-200 hover:bg-slate-300 text-slate-700'
               }`}
             >
@@ -1288,29 +1288,29 @@ export const MathIntersection3D: React.FC = () => {
             </button>
             <button
               onClick={() => setShowLengths((v) => !v)}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1 ${
+              className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition flex items-center gap-1 ${
                 showLengths ? 'bg-orange-500 text-white' : 'bg-slate-200 hover:bg-slate-300 text-slate-700'
               }`}
             >
-              <Ruler className="w-3.5 h-3.5" />
+              <Ruler className="w-3 h-3" />
               <span>Độ dài</span>
             </button>
             <button
               onClick={() => setHiddenLineDepth((v) => !v)}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1 ${
+              className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition flex items-center gap-1 ${
                 hiddenLineDepth ? 'bg-orange-500 text-white' : 'bg-slate-200 hover:bg-slate-300 text-slate-700'
               }`}
             >
-              <Eye className="w-3.5 h-3.5" />
+              <Eye className="w-3 h-3" />
               <span>Nét khuất</span>
             </button>
             <button
               onClick={() => setAutoRotate((v) => !v)}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1 ${
+              className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition flex items-center gap-1 ${
                 autoRotate ? 'bg-orange-500 text-white' : 'bg-slate-200 hover:bg-slate-300 text-slate-700'
               }`}
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="w-3 h-3" />
               <span>Xoay 15°/s</span>
             </button>
             <button
@@ -1318,7 +1318,7 @@ export const MathIntersection3D: React.FC = () => {
                 setResetSignal((n) => n + 1);
                 sound.playReset();
               }}
-              className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-slate-800"
+              className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-200 hover:bg-slate-300 text-slate-800"
             >
               Reset
             </button>
