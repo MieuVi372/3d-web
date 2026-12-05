@@ -52,7 +52,9 @@ export interface GeometryStageProps {
   workElevation: number;
   selectedVertexIds: string[];
   resetSignal?: number;
+  captureSignal?: number;
   alignPlane?: { normal: V3; nonce: number } | null;
+  onCaptureSnapshot?: (dataUrl: string) => void;
   onPlacePoint?: (coords: V3) => void;
   onMoveFreePoint?: (id: string, coords: V3) => void;
   onSelectVertex?: (id: string) => void;
@@ -82,8 +84,10 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
   const gridHelperRef = useRef<THREE.GridHelper | null>(null);
   const snapRingRef = useRef<THREE.Mesh | null>(null);
   const previewLineRef = useRef<THREE.Mesh | null>(null);
-  const camStateRef = useRef({ yaw: 0.45, pitch: 0.32, dist: 6.8 });
+  const camStateRef = useRef({ yaw: 0.45, pitch: 0.32, dist: 6.2 });
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
   const resolvedRef = useRef<ReturnType<typeof resolveGeometryDoc> | null>(null);
 
   const propsRef = useRef(props);
@@ -100,7 +104,8 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
     const height = container.clientHeight || 500;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0f172a);
+    scene.background = new THREE.Color(0xf8fafc);
+    sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 120);
     cameraRef.current = camera;
@@ -126,17 +131,18 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
 
     const renderer = createEduRenderer(canvas);
     renderer.setSize(width, height);
+    rendererRef.current = renderer;
 
-    scene.add(new THREE.AmbientLight(0xffffff, 0.85));
-    const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.95));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
     dirLight.position.set(6, 9, 5);
     scene.add(dirLight);
-    const cyanFill = new THREE.PointLight(0x38bdf8, 0.55, 18);
-    cyanFill.position.set(-5, -2, 4);
-    scene.add(cyanFill);
+    const fillLight = new THREE.PointLight(0xe2e8f0, 0.4, 18);
+    fillLight.position.set(-5, -2, 4);
+    scene.add(fillLight);
 
-    // Working grid plane + subtle coordinate axes
-    const gridHelper = new THREE.GridHelper(8, 16, 0x334155, 0x1e293b);
+    // Subtle ivory-slate working grid + clean axes
+    const gridHelper = new THREE.GridHelper(8, 16, 0xcbd5e1, 0xe2e8f0);
     gridHelper.position.y = propsRef.current.workElevation;
     scene.add(gridHelper);
     gridHelperRef.current = gridHelper;
@@ -185,9 +191,11 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
     scene.add(contentGroup);
     contentGroupRef.current = contentGroup;
 
-    // Pointer / Raycaster interaction
+    // Pointer / Raycaster / Multi-Touch Pinch Zoom
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
+    const activePointers = new Map<number, { x: number; y: number }>();
+    let prevPinchDist: number | null = null;
     let isOrbitDragging = false;
     let isFreehandDrawing = false;
     let freehandPts: V3[] = [];
@@ -196,6 +204,8 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
     let lastPos = { x: 0, y: 0 };
     let lastInteract = 0;
     let lastHoverText: string | null = null;
+
+    const MAX_PITCH = Math.PI / 3; // Polar angle 30 deg .. 150 deg (prevents flipping)
 
     const emitHover = (text: string | null) => {
       if (text !== lastHoverText) {
@@ -239,6 +249,16 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
     };
 
     const onPointerDown = (e: PointerEvent) => {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activePointers.size === 2) {
+        const pts = Array.from(activePointers.values());
+        prevPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        isOrbitDragging = false;
+        draggingPointId = null;
+        isFreehandDrawing = false;
+        return;
+      }
+
       downPos = { x: e.clientX, y: e.clientY };
       lastPos = { x: e.clientX, y: e.clientY };
       lastInteract = Date.now();
@@ -280,6 +300,20 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
     const onPointerMove = (e: PointerEvent) => {
       const cur = propsRef.current;
 
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+      if (activePointers.size === 2 && prevPinchDist !== null) {
+        const pts = Array.from(activePointers.values());
+        const pinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const delta = prevPinchDist - pinchDist;
+        prevPinchDist = pinchDist;
+        camStateRef.current.dist = Math.max(2, Math.min(10, camStateRef.current.dist + delta * 0.02));
+        updateCam();
+        lastInteract = Date.now();
+        return;
+      }
+
       if (isFreehandDrawing) {
         const pt = raycastWorkPlane(e.clientX, e.clientY, false);
         if (pt) {
@@ -309,7 +343,7 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
         const dy = e.clientY - lastPos.y;
         lastPos = { x: e.clientX, y: e.clientY };
         camStateRef.current.yaw -= dx * 0.008;
-        camStateRef.current.pitch = Math.max(-1.15, Math.min(1.25, camStateRef.current.pitch + dy * 0.006));
+        camStateRef.current.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, camStateRef.current.pitch + dy * 0.006));
         updateCam();
         lastInteract = Date.now();
         return;
@@ -392,6 +426,8 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size < 2) prevPinchDist = null;
       if (isFreehandDrawing) {
         isFreehandDrawing = false;
         freehandLine.visible = false;
@@ -564,13 +600,13 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      camStateRef.current.dist = Math.max(2.6, Math.min(12.5, camStateRef.current.dist + e.deltaY * 0.004));
+      camStateRef.current.dist = Math.max(2, Math.min(10, camStateRef.current.dist + e.deltaY * 0.004));
       updateCam();
       lastInteract = Date.now();
     };
 
     const onDblClick = () => {
-      camStateRef.current = { yaw: 0.45, pitch: 0.32, dist: 6.8 };
+      camStateRef.current = { yaw: 0.45, pitch: 0.32, dist: 6.2 };
       updateCam();
     };
 
@@ -600,7 +636,7 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
       const cur = propsRef.current;
 
       if (cur.autoRotate && !isOrbitDragging && !draggingPointId && Date.now() - lastInteract > 2500) {
-        camStateRef.current.yaw += dt * 0.22; // Smooth camera orbit (does not distort world coordinates!)
+        camStateRef.current.yaw += dt * ((15 * Math.PI) / 180); // Exact 15 deg/s idle rotation
         updateCam();
       }
 
@@ -644,10 +680,10 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
     }
   }, [props.workPlane, props.workElevation]);
 
-  // 3. Reset camera or align smoothly perpendicular to selected plane for 2D/Menelaus view
+  // 3. Reset camera, align to 2D plane, or capture PNG snapshot
   useEffect(() => {
     if (!props.resetSignal) return;
-    camStateRef.current = { yaw: 0.45, pitch: 0.32, dist: 6.8 };
+    camStateRef.current = { yaw: 0.45, pitch: 0.32, dist: 6.2 };
     const cam = cameraRef.current;
     if (cam) {
       const { yaw, pitch, dist } = camStateRef.current;
@@ -661,6 +697,13 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
   }, [props.resetSignal]);
 
   useEffect(() => {
+    if (!props.captureSignal || !rendererRef.current || !sceneRef.current || !cameraRef.current) return;
+    rendererRef.current.render(sceneRef.current, cameraRef.current);
+    const dataUrl = rendererRef.current.domElement.toDataURL('image/png');
+    propsRef.current.onCaptureSnapshot?.(dataUrl);
+  }, [props.captureSignal]);
+
+  useEffect(() => {
     if (!props.alignPlane) return;
     const [nx, ny, nz] = props.alignPlane.normal;
     const lenN = Math.hypot(nx, ny, nz) || 1;
@@ -668,8 +711,9 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
     const uy = ny / lenN;
     const uz = nz / lenN;
     const yaw = Math.atan2(ux, uz);
-    const pitch = Math.max(-1.15, Math.min(1.22, Math.asin(Math.max(-0.98, Math.min(0.98, uy)))));
-    camStateRef.current = { yaw, pitch, dist: 6.4 };
+    const maxPitch = Math.PI / 3;
+    const pitch = Math.max(-maxPitch, Math.min(maxPitch, Math.asin(Math.max(-0.98, Math.min(0.98, uy)))));
+    camStateRef.current = { yaw, pitch, dist: 6.0 };
     const cam = cameraRef.current;
     if (cam) {
       const dist = camStateRef.current.dist;

@@ -39,7 +39,7 @@ export interface ComputedEdge3D {
 }
 
 export interface ParseResult {
-  solidType: 'tetrahedron' | 'pyramid_parallelogram' | 'pyramid_trapezoid' | 'pyramid_square' | 'prism' | 'curved' | 'general';
+  solidType: 'tetrahedron' | 'pyramid_parallelogram' | 'pyramid_trapezoid' | 'pyramid_square' | 'prism' | 'box' | 'curved' | 'general';
   solidTypeNameVi: string;
   detectedEntities: {
     vertices: string[];
@@ -79,15 +79,15 @@ export function parseGeometryText(
   let solidType: ParseResult['solidType'] = 'general';
   let solidTypeNameVi = 'Hình đa diện không gian';
 
-  // 1. Nhận diện hình khối cơ sở (Khối chóp, Tứ diện, Lăng trụ)
-  if (normalized.includes('tứ diện') || normalized.includes('abcd')) {
-    solidType = 'tetrahedron';
-    solidTypeNameVi = 'Tứ diện ABCD';
-    understanding.push('Hình học cơ sở là tứ diện ABCD gồm 4 đỉnh, 6 cạnh và 4 mặt tam giác.');
-  } else if (normalized.includes('lăng trụ') || normalized.includes('hình hộp')) {
+  // 1. Nhận diện 4 loại hình khối cơ sở (Tứ diện, Chóp, Lăng trụ, Hộp)
+  if (normalized.includes('hình hộp') || normalized.includes('hộp chữ nhật') || normalized.includes('lập phương')) {
+    solidType = 'box';
+    solidTypeNameVi = 'Hình hộp ABCD.A\'B\'C\'D\'';
+    understanding.push('Hình học cơ sở là khối hộp (8 đỉnh, 12 cạnh, 6 mặt hình bình hành/chữ nhật).');
+  } else if (normalized.includes('lăng trụ')) {
     solidType = 'prism';
-    solidTypeNameVi = 'Hình lăng trụ / hình hộp';
-    understanding.push('Hình học cơ sở là khối lăng trụ có các cạnh bên song song và 2 đáy bằng nhau.');
+    solidTypeNameVi = 'Hình lăng trụ ABC.A\'B\'C\'';
+    understanding.push('Hình học cơ sở là khối lăng trụ tam giác có các cạnh bên song song và 2 đáy bằng nhau.');
   } else if (normalized.includes('hình chóp') || normalized.includes('s.abcd') || normalized.includes('s.abc')) {
     if (normalized.includes('hình bình hành') || normalized.includes('bình hành')) {
       solidType = 'pyramid_parallelogram';
@@ -106,6 +106,10 @@ export function parseGeometryText(
       solidTypeNameVi = 'Hình chóp S.ABCD';
       understanding.push('Hình chóp S.ABCD với đỉnh S và đáy tứ giác ABCD.');
     }
+  } else if (normalized.includes('tứ diện')) {
+    solidType = 'tetrahedron';
+    solidTypeNameVi = 'Tứ diện ABCD';
+    understanding.push('Hình học cơ sở là tứ diện ABCD gồm 4 đỉnh, 6 cạnh và 4 mặt tam giác.');
   } else if (normalized.includes('mặt cầu') || normalized.includes('mặt nón') || normalized.includes('mặt trụ')) {
     solidType = 'curved';
     solidTypeNameVi = 'Mặt cong không gian (Cầu / Nón / Trụ)';
@@ -340,6 +344,24 @@ export function parseGeometryText(
       { a: 'B', b: 'C' },
       { a: 'B', b: 'D' },
       { a: 'C', b: 'D' }
+    );
+  } else if (solidType === 'box') {
+    const s = scaleFactor;
+    const isCube = normalized.includes('lập phương') || normalized.includes('chữ nhật');
+    const skewX = isCube ? 0 : 0.35 * s;
+    const skewZ = isCube ? 0 : 0.25 * s;
+    upsertPoint({ id: 'A', label: 'A', def: { k: 'free', p: [-1.4 * s, -1.1, 1.1 * s] } });
+    upsertPoint({ id: 'B', label: 'B', def: { k: 'free', p: [1.4 * s, -1.1, 1.1 * s] } });
+    upsertPoint({ id: 'C', label: 'C', def: { k: 'free', p: [1.4 * s, -1.1, -1.1 * s] } });
+    upsertPoint({ id: 'D', label: 'D', def: { k: 'free', p: [-1.4 * s, -1.1, -1.1 * s] } });
+    upsertPoint({ id: "A'", label: "A'", def: { k: 'free', p: [-1.4 * s + skewX, 1.4 * s, 1.1 * s + skewZ] } });
+    upsertPoint({ id: "B'", label: "B'", def: { k: 'free', p: [1.4 * s + skewX, 1.4 * s, 1.1 * s + skewZ] } });
+    upsertPoint({ id: "C'", label: "C'", def: { k: 'free', p: [1.4 * s + skewX, 1.4 * s, -1.1 * s + skewZ] } });
+    upsertPoint({ id: "D'", label: "D'", def: { k: 'free', p: [-1.4 * s + skewX, 1.4 * s, -1.1 * s + skewZ] } });
+    docEdges.push(
+      { a: 'A', b: 'B' }, { a: 'B', b: 'C' }, { a: 'C', b: 'D' }, { a: 'D', b: 'A' },
+      { a: "A'", b: "B'" }, { a: "B'", b: "C'" }, { a: "C'", b: "D'" }, { a: "D'", b: "A'" },
+      { a: 'A', b: "A'" }, { a: 'B', b: "B'" }, { a: 'C', b: "C'" }, { a: 'D', b: "D'" }
     );
   } else if (solidType === 'prism') {
     const s = scaleFactor;

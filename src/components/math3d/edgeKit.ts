@@ -39,6 +39,10 @@ function getHaloTexture(): THREE.CanvasTexture {
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+const _dir = new THREE.Vector3();
+const _mid = new THREE.Vector3();
+const _quat = new THREE.Quaternion();
+const _scale = new THREE.Vector3();
 
 function setCylinderMatrix(
   mat4: THREE.Matrix4,
@@ -46,15 +50,16 @@ function setCylinderMatrix(
   p2: THREE.Vector3,
   radius: number
 ): void {
-  const dir = p2.clone().sub(p1);
-  const dist = dir.length();
+  _dir.copy(p2).sub(p1);
+  const dist = _dir.length();
   if (dist < 1e-5) {
     mat4.makeScale(0, 0, 0);
     return;
   }
-  const mid = p1.clone().add(p2).multiplyScalar(0.5);
-  const quat = new THREE.Quaternion().setFromUnitVectors(UP, dir.normalize());
-  mat4.compose(mid, quat, new THREE.Vector3(radius, dist, radius));
+  _mid.copy(p1).add(p2).multiplyScalar(0.5);
+  _quat.setFromUnitVectors(UP, _dir.divideScalar(dist));
+  _scale.set(radius, dist, radius);
+  mat4.compose(_mid, _quat, _scale);
 }
 
 interface SegmentRecord {
@@ -209,17 +214,17 @@ export function buildGeometryVisuals(
     const p2 = new THREE.Vector3(...edge.p2);
     const isHovered = options.hoveredEdgeIndex === eIdx;
     const baseR = isHovered ? 0.038 : edge.role === 'aux' ? 0.018 : 0.025;
-    const edgeColor = edge.color || '#e2e8f0';
+    const edgeColor = edge.color || '#1E293B';
 
     if (edge.role === 'aux' || edge.forceDashed) {
       for (const [d1, d2] of buildDashSegments(p1, p2, 0.12, 0.08)) {
-        auxDashSegs.push({ p1: d1, p2: d2, baseRadius: 0.018, color: edge.color || '#94a3b8' });
+        auxDashSegs.push({ p1: d1, p2: d2, baseRadius: 0.018, color: edge.color || '#64748B' });
       }
     } else {
       solidVisibleSegs.push({ p1, p2, baseRadius: baseR, color: edgeColor });
       if (options.hiddenLineDepth) {
         for (const [d1, d2] of buildDashSegments(p1, p2, 0.12, 0.08)) {
-          hiddenDashSegs.push({ p1: d1, p2: d2, baseRadius: 0.018, color: edge.color || '#94a3b8' });
+          hiddenDashSegs.push({ p1: d1, p2: d2, baseRadius: 0.018, color: edge.color || '#64748B' });
         }
       }
     }
@@ -479,8 +484,9 @@ export function buildGeometryVisuals(
       const mid = a.clone().add(b).multiplyScalar(0.5);
       const lbl = createLabelSprite(`⊥ ${bis.baseLabel}`, {
         fontSize: 42,
-        textColor: '#6ee7b7',
+        textColor: '#047857',
         noBox: true,
+        outlineColor: 'rgba(255, 255, 255, 0.94)',
         width: 320,
         height: 110,
         scale: [0.58, 0.2, 1],
@@ -502,8 +508,9 @@ export function buildGeometryVisuals(
       const mid = p1.clone().add(p2).multiplyScalar(0.5);
       const lbl = createLabelSprite(d.toFixed(1), {
         fontSize: 46,
-        textColor: '#bae6fd',
+        textColor: '#0f172a',
         noBox: true,
+        outlineColor: 'rgba(255, 255, 255, 0.94)',
         width: 190,
         height: 95,
         scale: [0.3, 0.15, 1],
@@ -560,13 +567,13 @@ export function buildGeometryVisuals(
 
   resolved.points.forEach((pt) => {
     const isSelected = selectedSet.has(pt.id);
-    const defaultCol = pt.isDerived ? '#facc15' : '#38bdf8';
-    const colStr = isSelected ? '#fb923c' : pt.color || defaultCol;
+    const defaultCol = pt.isDerived ? '#EA580C' : '#EF4444';
+    const colStr = isSelected ? '#F97316' : pt.color || defaultCol;
     const colObj = new THREE.Color(colStr);
     const sphereMat = new THREE.MeshStandardMaterial({
       color: colObj,
       emissive: colObj,
-      emissiveIntensity: isSelected ? 0.9 : 0.45,
+      emissiveIntensity: isSelected ? 0.55 : 0.2,
       roughness: 0.3,
       depthTest: !pt.isDerived,
     });
@@ -583,13 +590,12 @@ export function buildGeometryVisuals(
       map: haloTex,
       color: colObj,
       transparent: true,
-      opacity: isSelected ? 0.78 : 0.36,
-      blending: THREE.AdditiveBlending,
+      opacity: isSelected ? 0.55 : 0.22,
       depthWrite: false,
       depthTest: false,
     });
     const halo = new THREE.Sprite(haloMat);
-    halo.scale.set(isSelected ? 0.24 : 0.16, isSelected ? 0.24 : 0.16, 1);
+    halo.scale.set(isSelected ? 0.22 : 0.14, isSelected ? 0.22 : 0.14, 1);
     halo.position.set(...pt.coords);
     halo.renderOrder = 5;
     group.add(halo);
@@ -599,10 +605,11 @@ export function buildGeometryVisuals(
       : undefined;
     const lbl = createLabelSprite(pt.label, {
       fontSize: coordSub ? 52 : 66,
-      textColor: isSelected ? '#fb923c' : pt.color || (pt.isDerived ? '#fde047' : '#f8fafc'),
+      textColor: isSelected ? '#C2410C' : '#0F172A',
       noBox: true,
+      outlineColor: 'rgba(255, 255, 255, 0.95)',
       subText: coordSub,
-      subTextColor: '#cbd5e1',
+      subTextColor: '#334155',
       width: coordSub ? 460 : 180,
       height: coordSub ? 200 : 140,
       scale: coordSub ? [0.64, 0.28, 1] : [0.28, 0.19, 1],

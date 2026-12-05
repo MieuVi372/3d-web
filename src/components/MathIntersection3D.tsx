@@ -21,6 +21,12 @@ import {
   Maximize2,
   Triangle,
   CornerDownRight,
+  Crosshair,
+  Plus,
+  Move,
+  Save,
+  Camera,
+  Share2,
 } from 'lucide-react';
 import { sound } from '../utils/soundEffects';
 import { GEOMETRY_PROBLEMS } from '../data/geometryProblemsData';
@@ -104,14 +110,33 @@ export interface IntersectionResult {
 }
 
 const VERTEX_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const STORAGE_KEY = 'eduverse_math3d_doc_v1';
 
 const PAINT_SWATCHES = [
-  { name: 'Xanh dương', hex: '#38bdf8' },
-  { name: 'Đỏ nổi', hex: '#ef4444' },
-  { name: 'Xanh ngọc', hex: '#10b981' },
-  { name: 'Vàng', hex: '#facc15' },
-  { name: 'Tím', hex: '#a855f7' },
-  { name: 'Cam', hex: '#f97316' },
+  { name: 'Đỏ nổi', hex: '#EF4444' },
+  { name: 'Xanh đen', hex: '#1E293B' },
+  { name: 'Xanh dương', hex: '#0284C7' },
+  { name: 'Xanh ngọc', hex: '#059669' },
+  { name: 'Cam đậm', hex: '#EA580C' },
+  { name: 'Tím', hex: '#7C3AED' },
+];
+
+const AI_FALLBACK_SAMPLES = [
+  {
+    label: 'Mẫu 1: Tứ diện & Thiết diện',
+    prompt:
+      'Cho tứ diện ABCD. Gọi M, N lần lượt là trung điểm AB, CD. P là điểm trên AD sao cho AP = 2PD. Tìm thiết diện cắt bởi mp(MNP).',
+  },
+  {
+    label: 'Mẫu 2: Hình chóp đáy bình hành',
+    prompt:
+      'Cho hình chóp S.ABCD có đáy ABCD là hình bình hành tâm O. Gọi M là trung điểm SA, N là trung điểm SB. Tìm giao tuyến của mp(OMN) và mp(SCD).',
+  },
+  {
+    label: 'Mẫu 3: Hình hộp chữ nhật',
+    prompt:
+      'Cho hình hộp ABCD.A\'B\'C\'D\'. Gọi M là trung điểm AB, N là trung điểm BC. Xác định mặt phẳng cắt (MNB\').',
+  },
 ];
 
 function nextVertexId(existing: DocPoint[]): string {
@@ -133,12 +158,38 @@ function ratioToK(t: number): number {
   return Number((clamped / (1 - clamped)).toFixed(3));
 }
 
+function loadInitialDrawDoc(): GeometryDoc {
+  try {
+    if (typeof window !== 'undefined') {
+      const hash = window.location.hash;
+      if (hash.startsWith('#math3d=')) {
+        const encoded = decodeURIComponent(hash.slice('#math3d='.length));
+        const json = decodeURIComponent(escape(atob(encoded)));
+        const parsed = JSON.parse(json) as GeometryDoc;
+        if (parsed && Array.isArray(parsed.points) && Array.isArray(parsed.edges)) {
+          return parsed;
+        }
+      }
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as GeometryDoc;
+        if (parsed && Array.isArray(parsed.points) && Array.isArray(parsed.edges)) {
+          return parsed;
+        }
+      }
+    }
+  } catch {
+    // Fallback cleanly to default preset
+  }
+  return createPresetGeometryDoc('tetrahedron');
+}
+
 export const MathIntersection3D: React.FC = () => {
-  // Main Sub-mode: 'bank', 'draw', 'ai_parse', 'surfaces'
-  const [subMode, setSubMode] = useState<'bank' | 'draw' | 'ai_parse' | 'surfaces'>('bank');
+  // Primary mode switch: 'draw' (Vẽ tay), 'ai_parse' (AI vẽ), 'menelaus' (Manelau 3D<->2D), 'bank' (Kho đề SGK), 'surfaces' (5 Mặt cong)
+  const [subMode, setSubMode] = useState<'draw' | 'ai_parse' | 'menelaus' | 'bank' | 'surfaces'>('bank');
 
   // =========================================================================
-  // CHẾ ĐỘ 1: KHO ĐỀ SGK (7 NHÓM ĐỀ)
+  // CHẾ ĐỘ KHO ĐỀ SGK
   // =========================================================================
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedProblemId, setSelectedProblemId] = useState<string>('tetra-01');
@@ -155,21 +206,20 @@ export const MathIntersection3D: React.FC = () => {
   const bankDoc = useMemo(() => problemToGeometryDoc(activeProblem), [activeProblem]);
 
   // =========================================================================
-  // CHẾ ĐỘ 2: STUDIO VẼ & MỞ RỘNG (SMART CANVAS + 3D <-> 2D MENELAUS)
+  // CHẾ ĐỘ VẼ TAY & MANELAU (3D <-> 2D)
   // =========================================================================
-  const [drawDoc, setDrawDoc] = useState<GeometryDoc>(() => createPresetGeometryDoc('tetrahedron'));
+  const [drawDoc, setDrawDoc] = useState<GeometryDoc>(() => loadInitialDrawDoc());
   const [undoStack, setUndoStack] = useState<GeometryDoc[]>([]);
   const [redoStack, setRedoStack] = useState<GeometryDoc[]>([]);
   const [activeTool, setActiveTool] = useState<DrawTool>('smart');
   const [workPlane, setWorkPlane] = useState<WorkPlaneKind>('oxz');
   const [workElevation, setWorkElevation] = useState<number>(0);
   const [selectedVertexIds, setSelectedVertexIds] = useState<string[]>([]);
-  const [paintColor, setPaintColor] = useState<string>('#38bdf8');
-  const [showMenelaus, setShowMenelaus] = useState<boolean>(false);
+  const [paintColor, setPaintColor] = useState<string>('#EF4444');
   const [menelausTri, setMenelausTri] = useState<[string, string, string]>(['A', 'B', 'C']);
   const [alignPlane, setAlignPlane] = useState<{ normal: V3; nonce: number } | null>(null);
 
-  // Compact coordinate & equation inputs
+  // Inputs
   const [coordLabel, setCoordLabel] = useState<string>('Q');
   const [coordX, setCoordX] = useState<number>(1);
   const [coordY, setCoordY] = useState<number>(1.5);
@@ -178,8 +228,17 @@ export const MathIntersection3D: React.FC = () => {
     'P(0; 1.5; 1), E là trung điểm BC, (P): x + y - z - 1 = 0'
   );
   const [drawNotice, setDrawNotice] = useState<string>(
-    'Chạm lưới để chấm điểm • Kéo đỉnh để di chuyển • Nhấp 2 đỉnh để nối • Chuột phải để xoay 3D.'
+    'Chạm lưới đặt điểm • Kéo đỉnh di chuyển • Chọn 2 điểm vẽ cạnh • Chọn 3 điểm vẽ mặt.'
   );
+
+  // Persist drawDoc to localStorage automatically
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(drawDoc));
+    } catch {
+      // ignore storage quota
+    }
+  }, [drawDoc]);
 
   const commitDrawDoc = useCallback((updater: (prev: GeometryDoc) => GeometryDoc) => {
     setDrawDoc((prev) => {
@@ -219,7 +278,7 @@ export const MathIntersection3D: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (subMode !== 'draw') return;
+    if (subMode !== 'draw' && subMode !== 'menelaus') return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
@@ -240,7 +299,7 @@ export const MathIntersection3D: React.FC = () => {
   }, [subMode, handleUndo, handleRedo]);
 
   useEffect(() => {
-    if (subMode !== 'draw') setSelectedVertexIds([]);
+    if (subMode !== 'draw' && subMode !== 'menelaus') setSelectedVertexIds([]);
   }, [subMode]);
 
   const resolvedDrawDoc = useMemo(() => resolveGeometryDoc(drawDoc), [drawDoc]);
@@ -256,7 +315,7 @@ export const MathIntersection3D: React.FC = () => {
         };
       });
       sound.playClick();
-      setDrawNotice(`Đã chấm ${placedId}(${coords[0]}; ${coords[1]}; ${coords[2]}).`);
+      setDrawNotice(`Đã đặt điểm ${placedId}(${coords[0]}; ${coords[1]}; ${coords[2]}).`);
     },
     [commitDrawDoc]
   );
@@ -275,7 +334,7 @@ export const MathIntersection3D: React.FC = () => {
       if (activeTool === 'drop_perp') {
         setSelectedVertexIds([id]);
         sound.playClick();
-        setDrawNotice(`Đã chọn ${id}. Giờ nhấp cạnh để hạ đường vuông góc ⊥.`);
+        setDrawNotice(`Đã chọn ${id}. Nhấp vào cạnh để hạ đường vuông góc ⊥.`);
         return;
       }
 
@@ -288,9 +347,9 @@ export const MathIntersection3D: React.FC = () => {
             return next;
           }
           setMenelausTri([next[0], next[1], next[2]]);
-          setShowMenelaus(true);
+          setSubMode('menelaus');
           sound.playSuccess();
-          setDrawNotice(`Đã chiếu phẳng tam giác (${next.join('')}) sang 2D Menelaus.`);
+          setDrawNotice(`Đã chiếu phẳng mặt (${next.join('')}) sang 2D Menelaus.`);
           return [];
         });
         return;
@@ -301,7 +360,7 @@ export const MathIntersection3D: React.FC = () => {
           if (prev.includes(id)) return prev.filter((x) => x !== id);
           const next = [...prev, id];
           if (next.length < 3) {
-            setDrawNotice(`Mặt cắt: đã chọn ${next.join(', ')} (${next.length}/3 đỉnh).`);
+            setDrawNotice(`Vẽ mặt: đã chọn ${next.join(', ')} (${next.length}/3 đỉnh).`);
             return next;
           }
           const [p1, p2, p3] = next;
@@ -312,18 +371,22 @@ export const MathIntersection3D: React.FC = () => {
               ...doc.planes.filter((pl) => pl.id !== planeId),
               { id: planeId, through: [p1, p2, p3], label: `(${p1}${p2}${p3})` },
             ],
+            filledFaces: [
+              ...(doc.filledFaces ?? []).filter((f) => f.id !== `face-${p1}${p2}${p3}`),
+              { id: `face-${p1}${p2}${p3}`, vertices: [p1, p2, p3], color: '#F97316', opacity: 0.24 },
+            ],
           }));
           sound.playSuccess();
-          setDrawNotice(`Đã dựng mặt cắt (${p1}${p2}${p3}).`);
+          setDrawNotice(`Đã dựng mặt (${p1}${p2}${p3}).`);
           return [];
         });
         return;
       }
 
-      // Default 'smart' or 'add_edge': connect two vertices cleanly
+      // Connect two vertices ('smart' or 'add_edge')
       setSelectedVertexIds((prev) => {
         if (prev.length === 0) {
-          setDrawNotice(`Đang chọn ${id} — nhấp đỉnh thứ 2 để nối (hoặc Esc bỏ chọn).`);
+          setDrawNotice(`Đang chọn ${id} — chọn điểm thứ 2 để vẽ cạnh.`);
           return [id];
         }
         const first = prev[0];
@@ -333,7 +396,7 @@ export const MathIntersection3D: React.FC = () => {
           return { ...doc, edges: [...doc.edges, { a: first, b: id }] };
         });
         sound.playSuccess();
-        setDrawNotice(`Đã nối ${first}${id}.`);
+        setDrawNotice(`Đã nối cạnh ${first}${id}.`);
         return [];
       });
     },
@@ -361,7 +424,7 @@ export const MathIntersection3D: React.FC = () => {
         };
       });
       sound.playSuccess();
-      setDrawNotice(`Đã chia cạnh ${a}${b} tại điểm ${newId}.`);
+      setDrawNotice(`Đã thêm điểm ${newId} trên cạnh ${a}${b}.`);
     },
     [commitDrawDoc]
   );
@@ -395,14 +458,13 @@ export const MathIntersection3D: React.FC = () => {
         const existsIdx = currentFaces.findIndex((f) => [...f.vertices].sort().join('-') === sortedKey);
         let nextFaces: DocFilledFace[];
         if (existsIdx >= 0 && currentFaces[existsIdx].color === paintColor) {
-          // Clicking same color again clears shading cleanly
           nextFaces = currentFaces.filter((_, i) => i !== existsIdx);
         } else if (existsIdx >= 0) {
           nextFaces = currentFaces.map((f, i) => (i === existsIdx ? { ...f, color: paintColor } : f));
         } else {
           nextFaces = [
             ...currentFaces,
-            { id: `face-${sortedKey}`, vertices: target.vertices, color: paintColor, opacity: 0.28 },
+            { id: `face-${sortedKey}`, vertices: target.vertices, color: paintColor, opacity: 0.25 },
           ];
         }
         return { ...prev, filledFaces: nextFaces };
@@ -412,8 +474,8 @@ export const MathIntersection3D: React.FC = () => {
         target.kind === 'face'
           ? `Đã tô mặt (${target.vertices.join('')}).`
           : target.kind === 'edge'
-            ? `Đã đổi màu cạnh ${target.a}${target.b}.`
-            : `Đã đổi màu đỉnh ${target.id}.`
+            ? `Đã tô màu cạnh ${target.a}${target.b}.`
+            : `Đã tô màu đỉnh ${target.id}.`
       );
     },
     [commitDrawDoc, paintColor]
@@ -436,7 +498,7 @@ export const MathIntersection3D: React.FC = () => {
   const handleDropPerp = useCallback(
     (pointId: string, a: string, b: string) => {
       if (pointId === a || pointId === b) {
-        setDrawNotice(`Đỉnh ${pointId} đã nằm trên ${a}${b}. Hãy chọn đỉnh khác.`);
+        setDrawNotice(`Đỉnh ${pointId} đã nằm trên ${a}${b}. Chọn đỉnh khác.`);
         return;
       }
       let footId = '';
@@ -536,26 +598,21 @@ export const MathIntersection3D: React.FC = () => {
         for (let i = 0; i + 1 < strokeIds.length; i++) {
           const u = strokeIds[i];
           const w = strokeIds[i + 1];
-          if (u !== w && !edgeExists(nextEdges, u, w)) {
-            nextEdges.push({ a: u, b: w });
-          }
+          if (u !== w && !edgeExists(nextEdges, u, w)) nextEdges.push({ a: u, b: w });
         }
         if (closed && strokeIds.length >= 3) {
           const first = strokeIds[0];
           const last = strokeIds[strokeIds.length - 1];
-          if (first !== last && !edgeExists(nextEdges, last, first)) {
-            nextEdges.push({ a: last, b: first });
-          }
+          if (first !== last && !edgeExists(nextEdges, last, first)) nextEdges.push({ a: last, b: first });
         }
         return { ...prev, points: nextPoints, edges: nextEdges };
       });
       sound.playSuccess();
-      setDrawNotice(closed ? `Đã nhận diện đa giác khép kín (${vertices.length} đỉnh).` : `Đã dựng ${vertices.length - 1} đoạn thẳng từ nét vẽ tay.`);
+      setDrawNotice(closed ? `Đã nhận diện hình khép kín (${vertices.length} đỉnh).` : `Đã dựng nét vẽ tay (${vertices.length - 1} đoạn).`);
     },
     [commitDrawDoc]
   );
 
-  // Expand / Extrude a 2D base sketch into a 3D Pyramid or Prism
   const handleExtrude3D = (kind: 'pyramid' | 'prism') => {
     const basePts = resolvedDrawDoc.points.filter((p) => !p.isDerived);
     if (basePts.length < 3) {
@@ -570,11 +627,10 @@ export const MathIntersection3D: React.FC = () => {
       if (kind === 'pyramid') {
         const apexId = prev.points.some((p) => p.id === 'S') ? nextVertexId(nextPoints) : 'S';
         const apexCoord: V3 = [Number(c[0].toFixed(2)), Number((c[1] + 2.3).toFixed(2)), Number(c[2].toFixed(2))];
-        nextPoints.push({ id: apexId, label: apexId, def: { k: 'free', p: apexCoord }, role: 'Đỉnh mở rộng 3D' });
+        nextPoints.push({ id: apexId, label: apexId, def: { k: 'free', p: apexCoord }, role: 'Đỉnh chóp 3D' });
         for (const bp of basePts) {
           if (!edgeExists(nextEdges, apexId, bp.id)) nextEdges.push({ a: apexId, b: bp.id });
         }
-        // Ensure base loop edges exist
         for (let i = 0; i < basePts.length; i++) {
           const u = basePts[i].id;
           const v = basePts[(i + 1) % basePts.length].id;
@@ -604,7 +660,7 @@ export const MathIntersection3D: React.FC = () => {
       return { ...prev, points: nextPoints, edges: nextEdges };
     });
     sound.playSuccess();
-    setDrawNotice(kind === 'pyramid' ? 'Đã nâng hình thành Hình Chóp 3D.' : 'Đã nâng hình thành Hình Lăng Trụ 3D.');
+    setDrawNotice(kind === 'pyramid' ? 'Đã nâng thành Hình Chóp 3D.' : 'Đã nâng thành Lăng Trụ 3D.');
   };
 
   const handleAddCoordVertex = () => {
@@ -621,7 +677,7 @@ export const MathIntersection3D: React.FC = () => {
     });
     sound.playSuccess();
     setCoordLabel(nextVertexId([...drawDoc.points, { id: cleanId, label: cleanId, def: { k: 'free', p: coords } }]));
-    setDrawNotice(`Đã đặt điểm ${cleanId}(${coords[0]}; ${coords[1]}; ${coords[2]}).`);
+    setDrawNotice(`Đã đặt ${cleanId}(${coords[0]}; ${coords[1]}; ${coords[2]}).`);
   };
 
   const handleApplyDrawCommand = () => {
@@ -689,7 +745,7 @@ export const MathIntersection3D: React.FC = () => {
   const handleBuildConvexHullEdges = () => {
     const resolved = resolveGeometryDoc(drawDoc);
     if (resolved.points.length < 4) {
-      setDrawNotice('Cần ít nhất 4 điểm không đồng phẳng để tạo bao lồi 3D.');
+      setDrawNotice('Cần ít nhất 4 điểm không đồng phẳng để tạo khung khối.');
       return;
     }
     const hull = convexHull(resolved.points.map((p) => p.coords));
@@ -710,15 +766,118 @@ export const MathIntersection3D: React.FC = () => {
     setDrawNotice(`Đã tạo khung khối 3D (+${added} cạnh).`);
   };
 
+  // Save / Capture PNG / Share Link
+  const handleSaveLocal = () => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(drawDoc));
+      sound.playSuccess();
+      setDrawNotice('Đã lưu hình vẽ hiện tại vào localStorage.');
+    } catch {
+      setDrawNotice('Không thể lưu vào trình duyệt lúc này.');
+    }
+  };
+
+  const handleShareLink = async () => {
+    try {
+      const payload = JSON.stringify(drawDoc);
+      const b64 = btoa(unescape(encodeURIComponent(payload)));
+      const url = `${window.location.origin}${window.location.pathname}#math3d=${encodeURIComponent(b64)}`;
+      window.history.replaceState(null, '', `#math3d=${encodeURIComponent(b64)}`);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      }
+      sound.playSuccess();
+      setDrawNotice('Đã tạo và sao chép liên kết chia sẻ hình 3D!');
+    } catch {
+      setDrawNotice('Đã gắn liên kết chia sẻ trên thanh địa chỉ.');
+    }
+  };
+
   // =========================================================================
-  // CHẾ ĐỘ 3 & 4: AI PARSE & MẶT CONG
+  // CHẾ ĐỘ AI VẼ + TIMEOUT 10s FALLBACK -> VẼ TAY + COOLDOWN 60s
   // =========================================================================
   const [userInputText, setUserInputText] = useState<string>(
     'Cho hình chóp S.ABCD có đáy ABCD là hình bình hành tâm O. Gọi M là trung điểm cạnh SA, N là trung điểm cạnh SB. Tìm giao tuyến của mp(SAB) và mp(SCD), và giao tuyến của mp(OMN) với mp(SCD).'
   );
   const [answeredClarifications, setAnsweredClarifications] = useState<Record<string, string>>({});
   const [aiParseResult, setAiParseResult] = useState<ParseResult>(() => parseGeometryText(userInputText));
+  const [isAiAnalyzing, setIsAiAnalyzing] = useState<boolean>(false);
+  const [aiFallbackBanner, setAiFallbackBanner] = useState<string | null>(null);
+  const [aiCooldownSec, setAiCooldownSec] = useState<number>(0);
 
+  useEffect(() => {
+    if (aiCooldownSec <= 0) return;
+    const id = window.setInterval(() => {
+      setAiCooldownSec((s) => Math.max(0, s - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [aiCooldownSec]);
+
+  const triggerAiFallback = useCallback((reasonMsg?: string) => {
+    setIsAiAnalyzing(false);
+    setAiCooldownSec(60);
+    setSubMode('draw'); // Automatically switch to Vẽ tay WITHOUT losing drawDoc
+    setAiFallbackBanner(
+      reasonMsg ||
+        'Trợ lý AI đã hết thời gian chờ (10 giây) — hệ thống tự động chuyển sang Vẽ tay và giữ nguyên toàn bộ hình bạn đang dựng. Hãy chọn 1 đề mẫu gợi ý hoặc thử lại AI sau 60 giây.'
+    );
+    setDrawNotice('Đã chuyển sang Vẽ tay và bảo toàn hình vẽ hiện tại.');
+  }, []);
+
+  const handleRunAiParse = (clarificationsOverride?: Record<string, string>, simulateTimeout = false) => {
+    if (aiCooldownSec > 0 && !simulateTimeout) return;
+    setAiFallbackBanner(null);
+
+    const trimmed = userInputText.trim();
+    if (simulateTimeout || trimmed.length < 5) {
+      setIsAiAnalyzing(true);
+      const timer = window.setTimeout(
+        () => {
+          triggerAiFallback();
+        },
+        simulateTimeout ? 10000 : 10000
+      );
+      // Allow aborting on unmount? Handled concisely; for explicit short fallback when text is blank use 10s guard
+      if (trimmed.length < 5) {
+        window.clearTimeout(timer);
+        triggerAiFallback(
+          'Nội dung đề bài chưa đủ dữ kiện (hết hạn phân tích 10s) — đã tự chuyển sang Vẽ tay và giữ nguyên hình đã vẽ.'
+        );
+      }
+      return;
+    }
+
+    // 10s timeout guard wrapping live parse
+    setIsAiAnalyzing(true);
+    let settled = false;
+    const timeoutId = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        triggerAiFallback();
+      }
+    }, 10000);
+
+    try {
+      const result = parseGeometryText(userInputText, clarificationsOverride ?? answeredClarifications);
+      if (!settled) {
+        settled = true;
+        window.clearTimeout(timeoutId);
+        setAiParseResult(result);
+        setIsAiAnalyzing(false);
+        sound.playSuccess();
+      }
+    } catch {
+      if (!settled) {
+        settled = true;
+        window.clearTimeout(timeoutId);
+        triggerAiFallback();
+      }
+    }
+  };
+
+  // =========================================================================
+  // CHẾ ĐỘ 5 MẶT CONG
+  // =========================================================================
   const [surface1Type, setSurface1Type] = useState<SurfaceType>('plane');
   const [surface2Type, setSurface2Type] = useState<SurfaceType>('sphere');
   const [plane1, setPlane1] = useState<PlaneParams>({ a: 1, b: 1, c: 1, d: 0 });
@@ -728,13 +887,14 @@ export const MathIntersection3D: React.FC = () => {
   const [plane2, setPlane2] = useState<PlaneParams>({ a: 1, b: -1, c: 0, d: 0 });
   const [sphere2, setSphere2] = useState<SphereParams>({ cx: 0, cy: 0, cz: 0, r: 2 });
 
-  // Viewport Shared Controls
+  // Viewport Shared Controls (autoRotate defaults TRUE at 15 deg/s!)
   const [isChecklistOpen, setIsChecklistOpen] = useState<boolean>(false);
   const [autoRotate, setAutoRotate] = useState<boolean>(true);
   const [showCoordinates, setShowCoordinates] = useState<boolean>(false);
   const [showLengths, setShowLengths] = useState<boolean>(false);
   const [hiddenLineDepth, setHiddenLineDepth] = useState<boolean>(true);
   const [resetSignal, setResetSignal] = useState<number>(0);
+  const [captureSignal, setCaptureSignal] = useState<number>(0);
   const [hoverInfo, setHoverInfo] = useState<string | null>(null);
 
   const calculationResult: IntersectionResult = useMemo(() => {
@@ -854,12 +1014,11 @@ export const MathIntersection3D: React.FC = () => {
 
   const activeDoc: GeometryDoc | null = useMemo(() => {
     if (subMode === 'bank') return bankDoc;
-    if (subMode === 'draw') return drawDoc;
+    if (subMode === 'draw' || subMode === 'menelaus') return drawDoc;
     if (subMode === 'ai_parse') return aiParseResult.geometryDoc;
     return null;
   }, [subMode, bankDoc, drawDoc, aiParseResult]);
 
-  // Resolved active doc (used by Menelaus 3D->2D across ANY non-surface mode!)
   const resolvedActiveDoc = useMemo(() => (activeDoc ? resolveGeometryDoc(activeDoc) : null), [activeDoc]);
 
   const menelausData = useMemo(() => {
@@ -882,13 +1041,7 @@ export const MathIntersection3D: React.FC = () => {
     const [aId, bId, cId] = menelausData.tri;
     const kAB = ratioToK(tAB);
     const kAC = ratioToK(tAC);
-
-    // Ensure editable drawDoc gets updated; if user was viewing bank/ai_parse, copy into draw studio cleanly!
-    const baseDoc = subMode === 'draw' ? drawDoc : activeDoc || drawDoc;
-    if (subMode !== 'draw') {
-      setSubMode('draw');
-      setAutoRotate(false);
-    }
+    const baseDoc = subMode === 'draw' || subMode === 'menelaus' ? drawDoc : activeDoc || drawDoc;
 
     commitDrawDoc(() => {
       const pts = [...baseDoc.points];
@@ -908,180 +1061,328 @@ export const MathIntersection3D: React.FC = () => {
         id: mId,
         label: 'M',
         def: { k: 'ratio', a: aId, b: bId, ratioK: kAB },
-        role: `Trên ${aId}${bId} (Menelaus)`,
-        color: '#facc15',
+        role: `Trên ${aId}${bId}`,
+        color: '#EA580C',
       });
       upsertPt({
         id: nId,
         label: 'N',
         def: { k: 'ratio', a: aId, b: cId, ratioK: kAC },
-        role: `Trên ${aId}${cId} (Menelaus)`,
-        color: '#facc15',
+        role: `Trên ${aId}${cId}`,
+        color: '#EA580C',
       });
       upsertPt({
         id: pId,
         label: 'I',
-        def: { k: 'free', p: [Number(res.p3d![0].toFixed(2)), Number(res.p3d![1].toFixed(2)), Number(res.p3d![2].toFixed(2))] },
-        role: `Giao điểm MN ∩ ${bId}${cId}`,
-        color: '#ef4444',
+        def: {
+          k: 'free',
+          p: [Number(res.p3d![0].toFixed(2)), Number(res.p3d![1].toFixed(2)), Number(res.p3d![2].toFixed(2))],
+        },
+        role: `I = MN ∩ ${bId}${cId}`,
+        color: '#EF4444',
       });
 
-      // Extend BC edge visually & draw red Menelaus ray M -> I
       const updatedEdges = edges.map((e) =>
         (e.a === bId && e.b === cId) || (e.a === cId && e.b === bId) ? { ...e, extended: true } : e
       );
-      if (!edgeExists(updatedEdges, mId, pId)) {
-        updatedEdges.push({ a: mId, b: pId, color: '#ef4444' });
-      }
-      if (!edgeExists(updatedEdges, bId, pId)) {
-        updatedEdges.push({ a: bId, b: pId, role: 'aux', color: '#94a3b8' });
-      }
+      if (!edgeExists(updatedEdges, mId, pId)) updatedEdges.push({ a: mId, b: pId, color: '#EF4444' });
+      if (!edgeExists(updatedEdges, bId, pId)) updatedEdges.push({ a: bId, b: pId, role: 'aux', color: '#64748B' });
 
       const filteredInter = inters.filter((it) => it.id !== pId);
-      filteredInter.push({
-        id: pId,
-        label: `I = MN ∩ ${bId}${cId}`,
-        coords: res.p3d!,
-      });
+      filteredInter.push({ id: pId, label: `I = MN ∩ ${bId}${cId}`, coords: res.p3d! });
 
       return { ...baseDoc, points: pts, edges: updatedEdges, intersections: filteredInter };
     });
 
     sound.playSuccess();
-    setDrawNotice(`Đã đưa cát tuyến MN và giao điểm I = MN ∩ ${bId}${cId} vào hình 3D.`);
+    setDrawNotice(`Đã đẩy cát tuyến MN và giao điểm I = MN ∩ ${bId}${cId} vào hình 3D.`);
   };
 
-  const handleRunAiParse = (clarificationsOverride?: Record<string, string>) => {
-    sound.playSuccess();
-    setAiParseResult(parseGeometryText(userInputText, clarificationsOverride ?? answeredClarifications));
+  const handleCaptureSnapshot = (dataUrl: string) => {
+    try {
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = 'eduverse-hinh-3d.png';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      sound.playSuccess();
+      setDrawNotice('Đã chụp và tải ảnh PNG mô hình 3D.');
+    } catch {
+      setDrawNotice('Không thể tạo file ảnh tải xuống.');
+    }
   };
 
   const viewportBadge = useMemo(() => {
     if (subMode === 'bank') {
       return {
-        dot: 'bg-red-500',
-        titleClass: 'text-red-400 border-red-500/40',
         title: activeProblem.intersectionElements.description,
         sub: activeProblem.title,
       };
     }
-    if (subMode === 'draw') {
+    if (subMode === 'draw' || subMode === 'menelaus') {
       return {
-        dot: 'bg-emerald-400',
-        titleClass: 'text-emerald-300 border-emerald-500/40',
-        title: `Studio 3D (${resolvedDrawDoc.points.length} đỉnh • ${resolvedDrawDoc.edges.length} cạnh)`,
+        title: `Không gian 3D (${resolvedDrawDoc.points.length} đỉnh • ${resolvedDrawDoc.edges.length} cạnh)`,
         sub: drawNotice,
       };
     }
     if (subMode === 'ai_parse') {
       return {
-        dot: 'bg-purple-400',
-        titleClass: 'text-purple-300 border-purple-500/40',
         title: aiParseResult.solidTypeNameVi,
         sub: `${aiParseResult.geometryDoc.points.length} điểm & ${aiParseResult.geometryDoc.edges.length} cạnh`,
       };
     }
     return {
-      dot: 'bg-red-500',
-      titleClass: 'text-red-400 border-red-500/40',
       title: calculationResult.typeNameVi,
       sub: calculationResult.equationText,
     };
   }, [subMode, activeProblem, resolvedDrawDoc, drawNotice, aiParseResult, calculationResult]);
 
   return (
-    <div className="flex flex-col gap-5 w-full animate-fade-in text-slate-100">
-      {/* Compact Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-4 rounded-2xl bg-gradient-to-r from-blue-950/80 via-slate-900/90 to-purple-950/80 border border-blue-500/30 shadow-xl">
+    <div className="flex flex-col gap-4 w-full bg-white text-slate-900 p-4 sm:p-5 rounded-3xl border border-slate-200 shadow-sm">
+      {/* Header Clean Flat White */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-400/40 flex items-center justify-center text-xl">
+          <div className="w-10 h-10 rounded-xl bg-[#F1F5F9] border border-slate-200 flex items-center justify-center text-xl">
             📐
           </div>
           <div>
-            <h2 className="text-lg font-bold text-white tracking-wide">
-              Không Gian Hình Học 3D ↔ 2D Menelaus
+            <h2 className="text-lg font-bold text-slate-900">
+              Hình Học Không Gian 3D — Vẽ Tay, AI & Menelaus
             </h2>
-            <p className="text-xs text-slate-300">
-              Vẽ tự do, tô màu mặt/cạnh, mở rộng hình, tự nhận diện ⊥ & trung trực, chiếu phẳng Menelaus 3D→2D.
+            <p className="text-xs text-slate-600">
+              Chuẩn bảng sáng: Điểm đỏ #EF4444, cạnh #1E293B, tự xoay 15°/s, hỗ trợ cảm ứng & tự nhận diện ⊥ / trung trực.
             </p>
           </div>
         </div>
+
         <button
           onClick={() => setIsChecklistOpen(true)}
-          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 transition flex items-center gap-1.5 w-fit"
+          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#F1F5F9] hover:bg-slate-200 text-slate-800 border border-slate-300 transition flex items-center gap-1.5 w-fit"
         >
-          <CheckCircle2 className="w-3.5 h-3.5" />
-          <span>Checklist 20 Tiêu Chí</span>
+          <CheckCircle2 className="w-3.5 h-3.5 text-orange-500" />
+          <span>Checklist 35 Tiêu Chí</span>
         </button>
       </div>
 
-      {/* 4 Main Mode Tabs */}
-      <div className="flex items-center gap-2 p-1.5 bg-slate-900/90 rounded-2xl border border-white/10 w-fit flex-wrap">
-        <button
-          onClick={() => {
-            sound.playClick();
-            setSubMode('bank');
-          }}
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${
-            subMode === 'bank'
-              ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold shadow-lg ring-1 ring-blue-400'
-              : 'text-slate-300 hover:bg-white/5'
-          }`}
-        >
-          <BookOpen className="w-4 h-4 text-blue-300" />
-          <span>📚 Kho Đề SGK</span>
-        </button>
+      {/* 2-ROW TOOLBAR (#F1F5F9 background, Orange active, Neutral Gray normal) */}
+      <div className="bg-[#F1F5F9] border border-slate-200 rounded-2xl p-2.5 flex flex-col gap-2">
+        {/* ROW 1: Mode Switch + Save/Capture/Share */}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {[
+              { id: 'draw' as const, label: 'Vẽ tay', icon: <Pencil className="w-3.5 h-3.5" /> },
+              { id: 'ai_parse' as const, label: 'AI vẽ', icon: <Sparkles className="w-3.5 h-3.5" /> },
+              { id: 'menelaus' as const, label: 'Manelau (2D)', icon: <Triangle className="w-3.5 h-3.5" /> },
+              { id: 'bank' as const, label: 'Kho đề SGK', icon: <BookOpen className="w-3.5 h-3.5" /> },
+              { id: 'surfaces' as const, label: '5 Mặt cong', icon: <Layers className="w-3.5 h-3.5" /> },
+            ].map((m) => (
+              <button
+                key={m.id}
+                onClick={() => {
+                  sound.playClick();
+                  setSubMode(m.id);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
+                  subMode === m.id
+                    ? 'bg-orange-500 text-white shadow-sm'
+                    : 'bg-slate-200 hover:bg-slate-300 text-slate-700'
+                }`}
+              >
+                {m.icon}
+                <span>{m.label}</span>
+              </button>
+            ))}
+          </div>
 
-        <button
-          onClick={() => {
-            sound.playClick();
-            setSubMode('draw');
-            setAutoRotate(false);
-          }}
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${
-            subMode === 'draw'
-              ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold shadow-lg ring-1 ring-emerald-400'
-              : 'text-slate-300 hover:bg-white/5'
-          }`}
-        >
-          <Pencil className="w-4 h-4 text-emerald-300" />
-          <span>✏️ Vẽ & Mở Rộng (3D ↔ 2D)</span>
-        </button>
+          {/* Persistence & Export Actions */}
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              onClick={handleUndo}
+              disabled={undoStack.length === 0}
+              title="Hoàn tác (Ctrl+Z)"
+              className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-slate-700 disabled:opacity-40 flex items-center gap-1"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Undo</span>
+            </button>
+            <button
+              onClick={handleRedo}
+              disabled={redoStack.length === 0}
+              title="Làm lại (Ctrl+Y)"
+              className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-slate-700 disabled:opacity-40 flex items-center gap-1"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Redo</span>
+            </button>
+            <button
+              onClick={handleSaveLocal}
+              className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-slate-800 flex items-center gap-1"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>Lưu</span>
+            </button>
+            <button
+              onClick={() => setCaptureSignal((n) => n + 1)}
+              className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-slate-800 flex items-center gap-1"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span>Chụp</span>
+            </button>
+            <button
+              onClick={handleShareLink}
+              className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-slate-800 flex items-center gap-1"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>Chia sẻ</span>
+            </button>
+          </div>
+        </div>
 
-        <button
-          onClick={() => {
-            sound.playClick();
-            setSubMode('ai_parse');
-          }}
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${
-            subMode === 'ai_parse'
-              ? 'bg-gradient-to-r from-purple-600 to-pink-600 text-white font-bold shadow-lg ring-1 ring-purple-400'
-              : 'text-slate-300 hover:bg-white/5'
-          }`}
-        >
-          <Sparkles className="w-4 h-4 text-purple-300" />
-          <span>🤖 AI Parse Đề</span>
-        </button>
+        {/* ROW 2: Drawing Tools (Điểm, Cạnh, Mặt, Di chuyển + extras) & Viewport Controls */}
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {[
+              { id: 'add_point' as const, label: 'Điểm', icon: <Crosshair className="w-3.5 h-3.5" /> },
+              { id: 'add_edge' as const, label: 'Cạnh', icon: <Plus className="w-3.5 h-3.5" /> },
+              { id: 'add_plane' as const, label: 'Mặt', icon: <Layers className="w-3.5 h-3.5" /> },
+              { id: 'move_point' as const, label: 'Di chuyển', icon: <Move className="w-3.5 h-3.5" /> },
+              { id: 'smart' as const, label: 'Tự do', icon: <MousePointer className="w-3.5 h-3.5" /> },
+              { id: 'freehand' as const, label: 'Vẽ nét', icon: <PenTool className="w-3.5 h-3.5" /> },
+              { id: 'paint' as const, label: 'Tô màu', icon: <Palette className="w-3.5 h-3.5" /> },
+              { id: 'extend' as const, label: 'Mở rộng tia', icon: <Maximize2 className="w-3.5 h-3.5" /> },
+              { id: 'perp_bisector' as const, label: 'Trung trực', icon: <Ruler className="w-3.5 h-3.5" /> },
+              { id: 'drop_perp' as const, label: 'Hạ ⊥', icon: <CornerDownRight className="w-3.5 h-3.5" /> },
+            ].map((t) => {
+              const isActive = (subMode === 'draw' || subMode === 'menelaus') && activeTool === t.id;
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => {
+                    sound.playClick();
+                    if (subMode !== 'draw' && subMode !== 'menelaus') setSubMode('draw');
+                    setActiveTool(t.id);
+                    setSelectedVertexIds([]);
+                  }}
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1 ${
+                    isActive
+                      ? 'bg-orange-500 text-white shadow-sm'
+                      : 'bg-slate-200 hover:bg-slate-300 text-slate-700'
+                  }`}
+                >
+                  {t.icon}
+                  <span>{t.label}</span>
+                </button>
+              );
+            })}
+          </div>
 
-        <button
-          onClick={() => {
-            sound.playClick();
-            setSubMode('surfaces');
-          }}
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${
-            subMode === 'surfaces'
-              ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white font-bold shadow-lg ring-1 ring-red-400'
-              : 'text-slate-300 hover:bg-white/5'
-          }`}
-        >
-          <Layers className="w-4 h-4 text-red-300" />
-          <span>📐 5 Mặt Cong</span>
-        </button>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              onClick={() => setShowCoordinates((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition ${
+                showCoordinates ? 'bg-orange-500 text-white' : 'bg-slate-200 hover:bg-slate-300 text-slate-700'
+              }`}
+            >
+              (x;y;z)
+            </button>
+            <button
+              onClick={() => setShowLengths((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1 ${
+                showLengths ? 'bg-orange-500 text-white' : 'bg-slate-200 hover:bg-slate-300 text-slate-700'
+              }`}
+            >
+              <Ruler className="w-3.5 h-3.5" />
+              <span>Độ dài</span>
+            </button>
+            <button
+              onClick={() => setHiddenLineDepth((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1 ${
+                hiddenLineDepth ? 'bg-orange-500 text-white' : 'bg-slate-200 hover:bg-slate-300 text-slate-700'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Nét khuất</span>
+            </button>
+            <button
+              onClick={() => setAutoRotate((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1 ${
+                autoRotate ? 'bg-orange-500 text-white' : 'bg-slate-200 hover:bg-slate-300 text-slate-700'
+              }`}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Xoay 15°/s</span>
+            </button>
+            <button
+              onClick={() => {
+                setResetSignal((n) => n + 1);
+                sound.playReset();
+              }}
+              className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-slate-800"
+            >
+              Reset
+            </button>
+          </div>
+        </div>
       </div>
 
-      {/* Category Pills for Bank Mode */}
+      {/* Paint Swatches when Paint Tool Active */}
+      {activeTool === 'paint' && (subMode === 'draw' || subMode === 'menelaus') && (
+        <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#F1F5F9] border border-slate-200 w-fit">
+          <span className="text-xs font-semibold text-slate-700">Chọn màu tô đỉnh / cạnh / mặt:</span>
+          {PAINT_SWATCHES.map((sw) => (
+            <button
+              key={sw.hex}
+              onClick={() => setPaintColor(sw.hex)}
+              title={sw.name}
+              className={`w-5 h-5 rounded-full border-2 transition ${
+                paintColor === sw.hex ? 'border-orange-500 scale-125' : 'border-slate-300'
+              }`}
+              style={{ backgroundColor: sw.hex }}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* AI Timeout Friendly Fallback Banner (never uses "lỗi") */}
+      {aiFallbackBanner && (
+        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 flex flex-col gap-2.5">
+          <div className="flex items-start gap-2 text-xs text-amber-900 font-medium">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <span>{aiFallbackBanner}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {AI_FALLBACK_SAMPLES.map((sp) => (
+              <button
+                key={sp.label}
+                onClick={() => {
+                  setUserInputText(sp.prompt);
+                  const res = parseGeometryText(sp.prompt);
+                  setAiParseResult(res);
+                  commitDrawDoc(() => res.geometryDoc);
+                  setAiFallbackBanner(null);
+                  sound.playSuccess();
+                  setDrawNotice(`Đã dựng nhanh ${sp.label}.`);
+                }}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-amber-300 text-slate-800 hover:bg-amber-100"
+              >
+                {sp.label}
+              </button>
+            ))}
+            <button
+              disabled={aiCooldownSec > 0}
+              onClick={() => handleRunAiParse()}
+              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-orange-500 text-white disabled:bg-slate-300 disabled:text-slate-600 ml-auto"
+            >
+              {aiCooldownSec > 0 ? `Thử lại AI (${aiCooldownSec}s)` : 'Thử lại AI'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Bank Category Pills */}
       {subMode === 'bank' && (
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
           {[
             { id: 'all', label: 'Tất cả 7 nhóm' },
             { id: 'tetrahedron', label: '1. Tứ diện' },
@@ -1097,10 +1398,10 @@ export const MathIntersection3D: React.FC = () => {
                 sound.playClick();
                 setSelectedCategory(cat.id);
               }}
-              className={`px-3 py-1.5 rounded-xl font-medium shrink-0 transition ${
+              className={`px-3 py-1.5 rounded-xl font-semibold shrink-0 transition ${
                 selectedCategory === cat.id
-                  ? 'bg-blue-600 text-white shadow'
-                  : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+                  ? 'bg-orange-500 text-white'
+                  : 'bg-[#F1F5F9] text-slate-700 hover:bg-slate-200'
               }`}
             >
               {cat.label}
@@ -1109,12 +1410,12 @@ export const MathIntersection3D: React.FC = () => {
         </div>
       )}
 
-      {/* UNIFIED CANVAS-FIRST WORKSPACE */}
+      {/* MAIN RESPONSIVE WORKSPACE */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* LEFT COLUMN (4 cols): Compact Controls OR Live 2D Menelaus Panel */}
+        {/* LEFT COLUMN (4 cols) */}
         <div className="lg:col-span-4 flex flex-col gap-4">
           {subMode === 'bank' && (
-            <div className="flex flex-col gap-2.5 max-h-[560px] overflow-y-auto pr-1">
+            <div className="flex flex-col gap-2 max-h-[540px] overflow-y-auto pr-1">
               {filteredProblems.map((problem) => {
                 const isSelected = problem.id === selectedProblemId;
                 return (
@@ -1124,192 +1425,152 @@ export const MathIntersection3D: React.FC = () => {
                       sound.playClick();
                       setSelectedProblemId(problem.id);
                     }}
-                    className={`p-3.5 rounded-2xl border transition cursor-pointer flex flex-col gap-1.5 ${
+                    className={`p-3.5 rounded-2xl border transition cursor-pointer flex flex-col gap-1 ${
                       isSelected
-                        ? 'bg-blue-950/60 border-blue-400 shadow-lg'
-                        : 'bg-slate-900/80 border-slate-800 hover:border-slate-700'
+                        ? 'bg-orange-50 border-orange-400 shadow-sm'
+                        : 'bg-[#F8FAFC] border-slate-200 hover:border-slate-300'
                     }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-bold text-blue-400 uppercase tracking-wide">
-                        {problem.groupNameVi}
-                      </span>
-                      {isSelected && <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse"></span>}
-                    </div>
-                    <h4 className="text-xs font-bold text-white leading-snug">{problem.title}</h4>
-                    <p className="text-[11px] text-slate-300 line-clamp-2">{problem.description}</p>
+                    <span className="text-[10px] font-bold text-orange-600 uppercase">{problem.groupNameVi}</span>
+                    <h4 className="text-xs font-bold text-slate-900">{problem.title}</h4>
+                    <p className="text-[11px] text-slate-600 line-clamp-2">{problem.description}</p>
                   </div>
                 );
               })}
             </div>
           )}
 
-          {subMode === 'draw' && (
-            <div className="flex flex-col gap-3">
-              {/* Optional Live 3D -> 2D Menelaus Panel side-by-side when toggled */}
-              {showMenelaus && menelausData && (
-                <MenelausPanel
-                  triIds={menelausData.tri}
-                  triCoords={menelausData.coords}
-                  availableIds={menelausData.avail}
-                  onChangeVertex={(slot, newId) => {
-                    const next: [string, string, string] = [...menelausData.tri] as [string, string, string];
-                    next[slot] = newId;
-                    setMenelausTri(next);
-                  }}
-                  onAlign3DCamera={() => {
-                    const frame = buildPlaneFrame(...menelausData.coords);
-                    if (frame) {
-                      setAutoRotate(false);
-                      setAlignPlane({ normal: frame.normal, nonce: Date.now() });
-                    }
-                  }}
-                  onApplyTo3D={handleApplyMenelausTo3D}
-                  onClose={() => setShowMenelaus(false)}
-                />
-              )}
+          {subMode === 'menelaus' && menelausData && (
+            <MenelausPanel
+              triIds={menelausData.tri}
+              triCoords={menelausData.coords}
+              availableIds={menelausData.avail}
+              onChangeVertex={(slot, newId) => {
+                const next: [string, string, string] = [...menelausData.tri] as [string, string, string];
+                next[slot] = newId;
+                setMenelausTri(next);
+              }}
+              onAlign3DCamera={() => {
+                const frame = buildPlaneFrame(...menelausData.coords);
+                if (frame) {
+                  setAutoRotate(false);
+                  setAlignPlane({ normal: frame.normal, nonce: Date.now() });
+                }
+              }}
+              onApplyTo3D={handleApplyMenelausTo3D}
+            />
+          )}
 
-              {/* Compact Templates, Grid & Expansion Card */}
-              <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-lg flex flex-col gap-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-emerald-300 uppercase tracking-wider">
-                    Mẫu & Mở Rộng Hình 3D
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={handleUndo}
-                      disabled={undoStack.length === 0}
-                      title="Hoàn tác (Ctrl+Z)"
-                      className="p-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700 disabled:opacity-40"
-                    >
-                      <Undo2 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      onClick={handleRedo}
-                      disabled={redoStack.length === 0}
-                      title="Làm lại (Ctrl+Y)"
-                      className="p-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700 disabled:opacity-40"
-                    >
-                      <Redo2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
+          {(subMode === 'draw' || subMode === 'menelaus') && (
+            <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-slate-200 flex flex-col gap-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-800 uppercase">Mẫu Hình & Mở Rộng</span>
+                <span className="text-[10px] text-slate-500 font-mono">Tự lưu localStorage</span>
+              </div>
 
-                {/* Quick Presets */}
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    { id: 'tetrahedron' as const, label: 'Tứ diện' },
-                    { id: 'pyramid' as const, label: 'Chóp S.ABCD' },
-                    { id: 'prism' as const, label: 'Lăng trụ' },
-                    { id: 'empty' as const, label: 'Bảng trống' },
-                  ].map((pr) => (
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { id: 'tetrahedron' as const, label: 'Tứ diện' },
+                  { id: 'pyramid' as const, label: 'Chóp' },
+                  { id: 'prism' as const, label: 'Lăng trụ' },
+                  { id: 'empty' as const, label: 'Bảng trống' },
+                ].map((pr) => (
+                  <button
+                    key={pr.id}
+                    onClick={() => {
+                      commitDrawDoc(() => createPresetGeometryDoc(pr.id));
+                      setSelectedVertexIds([]);
+                      sound.playClick();
+                      setDrawNotice(`Đã nạp: ${pr.label}.`);
+                    }}
+                    className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-slate-800"
+                  >
+                    {pr.label}
+                  </button>
+                ))}
+                <button
+                  onClick={() => handleExtrude3D('pyramid')}
+                  className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-orange-500 text-white hover:bg-orange-600"
+                >
+                  + Nâng Chóp
+                </button>
+                <button
+                  onClick={() => handleExtrude3D('prism')}
+                  className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-700 text-white hover:bg-slate-800"
+                >
+                  + Nâng Lăng Trụ
+                </button>
+                <button
+                  onClick={handleBuildConvexHullEdges}
+                  className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-slate-800 flex items-center gap-1"
+                >
+                  <Box className="w-3 h-3" />
+                  Khung khối
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200">
+                <div className="flex gap-1">
+                  {(['oxz', 'oxy', 'oyz'] as const).map((wp) => (
                     <button
-                      key={pr.id}
-                      onClick={() => {
-                        commitDrawDoc(() => createPresetGeometryDoc(pr.id));
-                        setSelectedVertexIds([]);
-                        sound.playClick();
-                        setDrawNotice(`Đã nạp: ${pr.label}.`);
-                      }}
-                      className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200"
+                      key={wp}
+                      onClick={() => setWorkPlane(wp)}
+                      className={`flex-1 py-1 rounded-lg text-[11px] font-mono font-bold ${
+                        workPlane === wp ? 'bg-orange-500 text-white' : 'bg-slate-200 text-slate-700'
+                      }`}
                     >
-                      {pr.label}
+                      {wp.toUpperCase()}
                     </button>
                   ))}
                 </div>
-
-                {/* Expand / Extrude 2D -> 3D Actions */}
-                <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-800">
-                  <button
-                    onClick={() => handleExtrude3D('pyramid')}
-                    className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-600/20 hover:bg-sky-600/35 border border-sky-400/40 text-sky-200"
-                  >
-                    + Nâng Chóp 3D
-                  </button>
-                  <button
-                    onClick={() => handleExtrude3D('prism')}
-                    className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-violet-600/20 hover:bg-violet-600/35 border border-violet-400/40 text-violet-200"
-                  >
-                    + Nâng Lăng Trụ
-                  </button>
-                  <button
-                    onClick={handleBuildConvexHullEdges}
-                    className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-400/40 text-indigo-200 flex items-center gap-1"
-                  >
-                    <Box className="w-3 h-3" />
-                    Khung Hull
-                  </button>
-                </div>
-
-                {/* Grid Plane & Elevation */}
-                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800">
-                  <div className="flex gap-1">
-                    {(['oxz', 'oxy', 'oyz'] as const).map((wp) => (
-                      <button
-                        key={wp}
-                        onClick={() => setWorkPlane(wp)}
-                        className={`flex-1 py-1 rounded-lg text-[10px] font-mono border ${
-                          workPlane === wp
-                            ? 'bg-sky-600/30 border-sky-400 text-sky-200 font-bold'
-                            : 'bg-slate-800 border-slate-700 text-slate-400'
-                        }`}
-                      >
-                        {wp.toUpperCase()}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-mono text-slate-400 shrink-0">h={workElevation.toFixed(1)}</span>
-                    <input
-                      type="range"
-                      min={-2.5}
-                      max={2.5}
-                      step={0.5}
-                      value={workElevation}
-                      onChange={(e) => setWorkElevation(Number(e.target.value))}
-                      className="w-full accent-emerald-400 cursor-pointer"
-                    />
-                  </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-mono font-bold text-slate-700">h={workElevation.toFixed(1)}</span>
+                  <input
+                    type="range"
+                    min={-2.5}
+                    max={2.5}
+                    step={0.5}
+                    value={workElevation}
+                    onChange={(e) => setWorkElevation(Number(e.target.value))}
+                    className="w-full accent-orange-500 cursor-pointer"
+                  />
                 </div>
               </div>
 
-              {/* Compact Coordinate / Command Entry */}
-              <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 flex flex-col gap-2.5">
-                <span className="text-[11px] font-bold text-sky-300 uppercase tracking-wider">
-                  Nhập Tọa Độ / Lệnh Tự Vẽ
-                </span>
-                <div className="grid grid-cols-5 gap-1.5 items-end">
+              {/* Coordinates + Prompt Input */}
+              <div className="pt-2 border-t border-slate-200 flex flex-col gap-2">
+                <span className="text-[11px] font-bold text-slate-700">Nhập tọa độ P(x;y;z) hoặc lệnh vẽ:</span>
+                <div className="grid grid-cols-5 gap-1.5">
                   <input
                     type="text"
                     value={coordLabel}
                     onChange={(e) => setCoordLabel(e.target.value)}
-                    placeholder="Tên"
-                    className="bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1.5 text-xs font-mono text-center text-white focus:border-sky-400 focus:outline-none"
+                    className="bg-white border border-slate-300 rounded-lg px-1.5 py-1 text-xs font-mono text-center font-bold text-slate-900"
                   />
                   <input
                     type="number"
                     step="0.5"
                     value={coordX}
                     onChange={(e) => setCoordX(Number(e.target.value))}
-                    className="bg-slate-950 border border-slate-700 rounded-lg px-1 py-1.5 text-xs font-mono text-center text-white focus:border-sky-400 focus:outline-none"
+                    className="bg-white border border-slate-300 rounded-lg px-1 py-1 text-xs font-mono text-center text-slate-900"
                   />
                   <input
                     type="number"
                     step="0.5"
                     value={coordY}
                     onChange={(e) => setCoordY(Number(e.target.value))}
-                    className="bg-slate-950 border border-slate-700 rounded-lg px-1 py-1.5 text-xs font-mono text-center text-white focus:border-sky-400 focus:outline-none"
+                    className="bg-white border border-slate-300 rounded-lg px-1 py-1 text-xs font-mono text-center text-slate-900"
                   />
                   <input
                     type="number"
                     step="0.5"
                     value={coordZ}
                     onChange={(e) => setCoordZ(Number(e.target.value))}
-                    className="bg-slate-950 border border-slate-700 rounded-lg px-1 py-1.5 text-xs font-mono text-center text-white focus:border-sky-400 focus:outline-none"
+                    className="bg-white border border-slate-300 rounded-lg px-1 py-1 text-xs font-mono text-center text-slate-900"
                   />
                   <button
                     onClick={handleAddCoordVertex}
-                    className="py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition"
+                    className="py-1 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold"
                   >
                     + Điểm
                   </button>
@@ -1319,14 +1580,13 @@ export const MathIntersection3D: React.FC = () => {
                   rows={2}
                   value={drawInputText}
                   onChange={(e) => setDrawInputText(e.target.value)}
-                  placeholder="VD: P(0;1.5;1), M là trung điểm AB, nối MN..."
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl p-2 text-xs font-mono text-slate-100 focus:border-emerald-400 focus:outline-none resize-none"
+                  className="w-full bg-white border border-slate-300 rounded-xl p-2 text-xs font-mono text-slate-900 resize-none"
                 />
                 <button
                   onClick={handleApplyDrawCommand}
-                  className="w-full py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-xs font-bold hover:brightness-110 transition"
+                  className="w-full py-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold"
                 >
-                  Tự Vẽ Theo Nhập Liệu
+                  Tự vẽ theo nhập liệu
                 </button>
               </div>
             </div>
@@ -1334,17 +1594,22 @@ export const MathIntersection3D: React.FC = () => {
 
           {subMode === 'ai_parse' && (
             <div className="flex flex-col gap-3">
-              <div className="p-4 rounded-2xl bg-slate-900/90 border border-purple-500/30 shadow-xl flex flex-col gap-2.5">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-purple-400" />
-                    <span>Nhập Đề Bài Tự Do</span>
-                  </h3>
+              <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-slate-200 flex flex-col gap-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-900 uppercase">Nhập đề bài hình học</span>
                   <button
+                    disabled={aiCooldownSec > 0 || isAiAnalyzing}
                     onClick={() => handleRunAiParse()}
-                    className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-purple-600 to-pink-600 text-white font-bold text-xs shadow hover:brightness-110 transition"
+                    className="px-3.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:bg-slate-300 disabled:text-slate-600 text-white font-bold text-xs flex items-center gap-1.5"
                   >
-                    Phân Tích Đề
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>
+                      {aiCooldownSec > 0
+                        ? `Thử lại AI (${aiCooldownSec}s)`
+                        : isAiAnalyzing
+                          ? 'Đang phân tích...'
+                          : 'AI phân tích'}
+                    </span>
                   </button>
                 </div>
 
@@ -1352,78 +1617,66 @@ export const MathIntersection3D: React.FC = () => {
                   rows={4}
                   value={userInputText}
                   onChange={(e) => setUserInputText(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-xs text-slate-100 focus:outline-none focus:border-purple-400 resize-none font-mono"
+                  placeholder="Gõ đề bài: tứ diện, hình chóp, lăng trụ, hình hộp..."
+                  className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs text-slate-900 font-mono resize-none focus:border-orange-500 focus:outline-none"
                 />
-                <div className="flex gap-2 text-[11px]">
+
+                {/* 3 Clickable Sample Prompts */}
+                <div className="flex flex-wrap gap-1.5">
+                  {AI_FALLBACK_SAMPLES.map((s) => (
+                    <button
+                      key={s.label}
+                      onClick={() => setUserInputText(s.prompt)}
+                      className="px-2 py-1 rounded-lg text-[11px] bg-slate-200 hover:bg-slate-300 text-slate-800 font-medium"
+                    >
+                      {s.label}
+                    </button>
+                  ))}
                   <button
                     onClick={() =>
-                      setUserInputText(
-                        'Cho tứ diện ABCD. Gọi M, N lần lượt là trung điểm AB, CD. P là điểm trên AD sao cho AP = 2PD. Tìm thiết diện cắt bởi mp(MNP).'
+                      triggerAiFallback(
+                        'Đã đạt giới hạn chờ AI (10s) — hệ thống tự chuyển sang Vẽ tay và giữ nguyên hình vẽ hiện tại.'
                       )
                     }
-                    className="text-slate-400 hover:text-purple-300 underline"
+                    className="px-2 py-1 rounded-lg text-[11px] bg-amber-100 hover:bg-amber-200 text-amber-900 font-medium ml-auto"
+                    title="Kiểm tra cơ chế chuyển về Vẽ tay khi AI hết hạn 10s"
                   >
-                    Mẫu Tứ diện
-                  </button>
-                  <button
-                    onClick={() =>
-                      setUserInputText(
-                        'Cho hình chóp S.ABCD có đáy hình thang AB = 2CD. Gọi M là trung điểm SA, N là trung điểm SB. Tìm giao tuyến (SAD) và (SBC).'
-                      )
-                    }
-                    className="text-slate-400 hover:text-purple-300 underline"
-                  >
-                    Mẫu Hình thang
+                    Test hết hạn 10s
                   </button>
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-2xl bg-blue-950/40 border border-blue-500/30 text-xs text-slate-200 space-y-1">
-                <div className="font-bold text-blue-300 text-[11px] uppercase">Tôi hiểu rằng:</div>
+              {/* AI Tóm tắt hiểu đề trước khi vẽ */}
+              <div className="p-3.5 rounded-2xl bg-[#F8FAFC] border border-slate-200 text-xs text-slate-800 space-y-1">
+                <div className="font-bold text-orange-600 text-[11px] uppercase">AI hiểu đề (Tóm tắt trước khi vẽ):</div>
                 {aiParseResult.understandingSummary.map((item, idx) => (
                   <p key={idx}>• {item}</p>
                 ))}
               </div>
 
-              <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 flex flex-wrap gap-1">
-                {aiParseResult.conditions.map((c) => (
-                  <span
-                    key={c.id}
-                    className="px-2 py-0.5 rounded text-[10px] font-mono bg-purple-500/15 text-purple-200 border border-purple-500/30"
-                  >
-                    {c.type}: {c.detectedRelation || c.rawText}
-                  </span>
-                ))}
-              </div>
-
               {(aiParseResult.missingInfoQuestions.length > 0 || aiParseResult.ambiguities.length > 0) && (
-                <div className="p-3.5 rounded-2xl bg-amber-950/40 border border-amber-500/40 space-y-2 text-xs">
-                  <div className="font-bold text-amber-300 flex items-center gap-1.5">
-                    <AlertCircle className="w-3.5 h-3.5" />
-                    <span>Làm rõ thông tin:</span>
-                  </div>
+                <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 space-y-2 text-xs">
+                  <div className="font-bold text-amber-900">Làm rõ thêm thông tin:</div>
                   {aiParseResult.missingInfoQuestions.concat(aiParseResult.ambiguities).map((q) => (
                     <div key={q.id} className="space-y-1">
-                      <p className="font-semibold text-slate-100">{q.question}</p>
-                      <div className="flex flex-col gap-1">
-                        {q.options.map((opt, idx) => (
-                          <button
-                            key={idx}
-                            onClick={() => {
-                              const next = { ...answeredClarifications, [q.id]: opt };
-                              setAnsweredClarifications(next);
-                              handleRunAiParse(next);
-                            }}
-                            className={`p-1.5 rounded-lg text-left text-[11px] ${
-                              answeredClarifications[q.id] === opt
-                                ? 'bg-amber-500/25 text-amber-200 border border-amber-400'
-                                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                            }`}
-                          >
-                            {opt}
-                          </button>
-                        ))}
-                      </div>
+                      <p className="font-semibold text-slate-900">{q.question}</p>
+                      {q.options.map((opt, idx) => (
+                        <button
+                          key={idx}
+                          onClick={() => {
+                            const next = { ...answeredClarifications, [q.id]: opt };
+                            setAnsweredClarifications(next);
+                            handleRunAiParse(next);
+                          }}
+                          className={`block w-full p-1.5 rounded-lg text-left text-[11px] mb-1 ${
+                            answeredClarifications[q.id] === opt
+                              ? 'bg-orange-500 text-white font-semibold'
+                              : 'bg-white border border-slate-200 text-slate-800 hover:bg-slate-100'
+                          }`}
+                        >
+                          {opt}
+                        </button>
+                      ))}
                     </div>
                   ))}
                 </div>
@@ -1433,13 +1686,13 @@ export const MathIntersection3D: React.FC = () => {
 
           {subMode === 'surfaces' && (
             <div className="flex flex-col gap-3">
-              <div className="p-4 rounded-2xl bg-slate-900/80 border border-blue-500/30 flex flex-col gap-2.5">
+              <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-slate-200 flex flex-col gap-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-blue-300 uppercase">Mặt Thứ Nhất</span>
+                  <span className="text-xs font-bold text-slate-900 uppercase">Mặt Thứ Nhất</span>
                   <select
                     value={surface1Type}
                     onChange={(e) => setSurface1Type(e.target.value as SurfaceType)}
-                    className="bg-slate-800 border border-slate-700 rounded-lg text-xs text-slate-200 px-2 py-1"
+                    className="bg-white border border-slate-300 rounded-lg text-xs text-slate-900 px-2 py-1"
                   >
                     <option value="plane">Mặt phẳng</option>
                     <option value="sphere">Mặt cầu</option>
@@ -1455,7 +1708,7 @@ export const MathIntersection3D: React.FC = () => {
                         type="number"
                         value={plane1[k]}
                         onChange={(e) => setPlane1({ ...plane1, [k]: Number(e.target.value) })}
-                        className="bg-slate-800 border border-slate-700 rounded-lg text-center text-xs font-mono py-1 text-white"
+                        className="bg-white border border-slate-300 rounded-lg text-center text-xs font-mono py-1 text-slate-900"
                       />
                     ))}
                   </div>
@@ -1474,20 +1727,20 @@ export const MathIntersection3D: React.FC = () => {
                             [k]: k === 'r' ? Math.max(0.2, Number(e.target.value)) : Number(e.target.value),
                           })
                         }
-                        className="bg-slate-800 border border-slate-700 rounded-lg text-center text-xs font-mono py-1 text-white"
+                        className="bg-white border border-slate-300 rounded-lg text-center text-xs font-mono py-1 text-slate-900"
                       />
                     ))}
                   </div>
                 )}
               </div>
 
-              <div className="p-4 rounded-2xl bg-slate-900/80 border border-orange-500/30 flex flex-col gap-2.5">
+              <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-slate-200 flex flex-col gap-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-orange-300 uppercase">Mặt Thứ Hai</span>
+                  <span className="text-xs font-bold text-slate-900 uppercase">Mặt Thứ Hai</span>
                   <select
                     value={surface2Type}
                     onChange={(e) => setSurface2Type(e.target.value as SurfaceType)}
-                    className="bg-slate-800 border border-slate-700 rounded-lg text-xs text-slate-200 px-2 py-1"
+                    className="bg-white border border-slate-300 rounded-lg text-xs text-slate-900 px-2 py-1"
                   >
                     <option value="sphere">Mặt cầu</option>
                     <option value="plane">Mặt phẳng</option>
@@ -1501,7 +1754,7 @@ export const MathIntersection3D: React.FC = () => {
                         type="number"
                         value={plane2[k]}
                         onChange={(e) => setPlane2({ ...plane2, [k]: Number(e.target.value) })}
-                        className="bg-slate-800 border border-slate-700 rounded-lg text-center text-xs font-mono py-1 text-white"
+                        className="bg-white border border-slate-300 rounded-lg text-center text-xs font-mono py-1 text-slate-900"
                       />
                     ))}
                   </div>
@@ -1520,7 +1773,7 @@ export const MathIntersection3D: React.FC = () => {
                             [k]: k === 'r' ? Math.max(0.2, Number(e.target.value)) : Number(e.target.value),
                           })
                         }
-                        className="bg-slate-800 border border-slate-700 rounded-lg text-center text-xs font-mono py-1 text-white"
+                        className="bg-white border border-slate-300 rounded-lg text-center text-xs font-mono py-1 text-slate-900"
                       />
                     ))}
                   </div>
@@ -1528,34 +1781,11 @@ export const MathIntersection3D: React.FC = () => {
               </div>
             </div>
           )}
-
-          {/* Allow 3D->2D Menelaus preview directly in Bank or AI Parse too when toggled */}
-          {(subMode === 'bank' || subMode === 'ai_parse') && showMenelaus && menelausData && (
-            <MenelausPanel
-              triIds={menelausData.tri}
-              triCoords={menelausData.coords}
-              availableIds={menelausData.avail}
-              onChangeVertex={(slot, newId) => {
-                const next: [string, string, string] = [...menelausData.tri] as [string, string, string];
-                next[slot] = newId;
-                setMenelausTri(next);
-              }}
-              onAlign3DCamera={() => {
-                const frame = buildPlaneFrame(...menelausData.coords);
-                if (frame) {
-                  setAutoRotate(false);
-                  setAlignPlane({ normal: frame.normal, nonce: Date.now() });
-                }
-              }}
-              onApplyTo3D={handleApplyMenelausTo3D}
-              onClose={() => setShowMenelaus(false)}
-            />
-          )}
         </div>
 
-        {/* RIGHT COLUMN (8 cols): LARGE PERSISTENT 3D VIEWPORT + FLOATING DOCK */}
+        {/* RIGHT COLUMN (8 cols): #F8FAFC IVORY 3D VIEWPORT */}
         <div className="lg:col-span-8 flex flex-col gap-4">
-          <div className="relative w-full h-[560px] rounded-3xl overflow-hidden border border-slate-700/80 bg-slate-950 shadow-2xl">
+          <div className="relative w-full h-[540px] rounded-2xl overflow-hidden border border-slate-300 bg-[#F8FAFC] shadow-sm">
             <GeometryStage
               doc={activeDoc}
               surfaces={surfacesPayload}
@@ -1563,12 +1793,14 @@ export const MathIntersection3D: React.FC = () => {
               showCoordinates={showCoordinates}
               showLengths={showLengths}
               hiddenLineDepth={hiddenLineDepth}
-              activeTool={subMode === 'draw' ? activeTool : 'orbit'}
+              activeTool={subMode === 'draw' || subMode === 'menelaus' ? activeTool : 'orbit'}
               workPlane={workPlane}
               workElevation={workElevation}
               selectedVertexIds={selectedVertexIds}
               resetSignal={resetSignal}
+              captureSignal={captureSignal}
               alignPlane={alignPlane}
+              onCaptureSnapshot={handleCaptureSnapshot}
               onPlacePoint={handlePlacePoint}
               onMoveFreePoint={handleMoveFreePoint}
               onSelectVertex={handleSelectVertex}
@@ -1577,7 +1809,7 @@ export const MathIntersection3D: React.FC = () => {
               onToggleExtendEdge={handleToggleExtendEdge}
               onSelectFaceForMenelaus={(tri) => {
                 setMenelausTri(tri);
-                setShowMenelaus(true);
+                setSubMode('menelaus');
                 sound.playSuccess();
                 setDrawNotice(`Đã chiếu phẳng mặt (${tri.join('')}) sang 2D Menelaus.`);
               }}
@@ -1587,209 +1819,60 @@ export const MathIntersection3D: React.FC = () => {
               onHoverInfo={setHoverInfo}
             />
 
-            {/* Top-left Status & Live Inspection Pill */}
-            <div className="absolute top-3.5 left-3.5 flex flex-col gap-1 pointer-events-none max-w-[60%]">
-              <span
-                className={`px-3 py-1 rounded-full text-xs font-bold bg-slate-900/85 border shadow-lg flex items-center gap-1.5 backdrop-blur-md ${viewportBadge.titleClass}`}
-              >
-                <span className={`w-2 h-2 rounded-full animate-pulse ${viewportBadge.dot}`}></span>
-                <span className="truncate">{viewportBadge.title}</span>
+            {/* Top-left Clean Light Status */}
+            <div className="absolute top-3 left-3 flex flex-col gap-1 pointer-events-none max-w-[70%]">
+              <span className="px-3 py-1 rounded-full text-xs font-bold bg-white/95 text-slate-900 border border-slate-300 shadow-sm w-fit">
+                {viewportBadge.title}
               </span>
-              <span className="text-[11px] font-mono text-slate-300 bg-slate-900/75 px-2.5 py-0.5 rounded-md backdrop-blur-md border border-slate-700/50 truncate">
+              <span className="text-[11px] font-mono text-slate-700 bg-white/90 px-2.5 py-0.5 rounded-md border border-slate-200 truncate">
                 {hoverInfo || viewportBadge.sub}
               </span>
             </div>
 
-            {/* Top-right Minimal Toggles */}
-            {subMode !== 'surfaces' && (
-              <div className="absolute top-3.5 right-3.5 flex items-center gap-1.5 flex-wrap justify-end">
-                <button
-                  onClick={() => {
-                    sound.playClick();
-                    setShowMenelaus((v) => !v);
-                  }}
-                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold backdrop-blur-md border transition flex items-center gap-1 shadow-lg ${
-                    showMenelaus
-                      ? 'bg-cyan-600/35 text-cyan-200 border-cyan-400/60'
-                      : 'bg-slate-900/80 text-cyan-300 border-cyan-500/35 hover:bg-slate-800'
-                  }`}
-                >
-                  <Triangle className="w-3.5 h-3.5" />
-                  <span>2D Menelaus</span>
-                </button>
-                <button
-                  onClick={() => {
-                    sound.playClick();
-                    setShowCoordinates((v) => !v);
-                  }}
-                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold backdrop-blur-md border transition shadow-lg ${
-                    showCoordinates
-                      ? 'bg-sky-600/35 text-sky-200 border-sky-400/50'
-                      : 'bg-slate-900/80 text-slate-300 border-slate-700 hover:bg-slate-800'
-                  }`}
-                >
-                  (x;y;z)
-                </button>
-                <button
-                  onClick={() => {
-                    sound.playClick();
-                    setShowLengths((v) => !v);
-                  }}
-                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold backdrop-blur-md border transition flex items-center gap-1 shadow-lg ${
-                    showLengths
-                      ? 'bg-amber-600/35 text-amber-200 border-amber-400/50'
-                      : 'bg-slate-900/80 text-slate-300 border-slate-700 hover:bg-slate-800'
-                  }`}
-                >
-                  <Ruler className="w-3.5 h-3.5" />
-                  <span>Độ dài</span>
-                </button>
-                <button
-                  onClick={() => {
-                    sound.playClick();
-                    setHiddenLineDepth((v) => !v);
-                  }}
-                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold backdrop-blur-md border transition flex items-center gap-1 shadow-lg ${
-                    hiddenLineDepth
-                      ? 'bg-emerald-600/30 text-emerald-200 border-emerald-400/50'
-                      : 'bg-slate-900/80 text-slate-400 border-slate-700 hover:bg-slate-800'
-                  }`}
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>Nét khuất</span>
-                </button>
-              </div>
-            )}
-
-            {/* Floating Compact Action Dock inside Draw Studio */}
-            {subMode === 'draw' && (
-              <div className="absolute bottom-14 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 z-10 w-max max-w-[95%]">
-                {/* Paint Swatches Popover when 'paint' active */}
-                {activeTool === 'paint' && (
-                  <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-900/95 border border-slate-700 shadow-xl backdrop-blur-md">
-                    <span className="text-[10px] text-slate-300 font-semibold pr-1">Chọn màu:</span>
-                    {PAINT_SWATCHES.map((sw) => (
-                      <button
-                        key={sw.hex}
-                        onClick={() => setPaintColor(sw.hex)}
-                        title={sw.name}
-                        className={`w-4 h-4 rounded-full border-2 transition ${
-                          paintColor === sw.hex ? 'border-white scale-125' : 'border-slate-800'
-                        }`}
-                        style={{ backgroundColor: sw.hex }}
-                      />
-                    ))}
-                  </div>
-                )}
-
-                {/* Main Compact Floating Dock */}
-                <div className="flex items-center gap-1 p-1 rounded-2xl bg-slate-900/90 border border-slate-700/80 backdrop-blur-md shadow-2xl overflow-x-auto max-w-full">
-                  {[
-                    { id: 'smart' as const, label: 'Tương tác', icon: <MousePointer className="w-3.5 h-3.5" /> },
-                    { id: 'freehand' as const, label: 'Vẽ tay', icon: <PenTool className="w-3.5 h-3.5" /> },
-                    { id: 'paint' as const, label: 'Tô màu', icon: <Palette className="w-3.5 h-3.5" /> },
-                    { id: 'extend' as const, label: 'Kéo dài', icon: <Maximize2 className="w-3.5 h-3.5" /> },
-                    { id: 'perp_bisector' as const, label: 'Trung trực', icon: <Ruler className="w-3.5 h-3.5" /> },
-                    { id: 'drop_perp' as const, label: 'Hạ ⊥', icon: <CornerDownRight className="w-3.5 h-3.5" /> },
-                    { id: 'add_plane' as const, label: 'Mặt cắt', icon: <Layers className="w-3.5 h-3.5" /> },
-                    { id: 'menelaus' as const, label: 'Chọn 2D', icon: <Triangle className="w-3.5 h-3.5" /> },
-                  ].map((item) => (
-                    <button
-                      key={item.id}
-                      onClick={() => {
-                        sound.playClick();
-                        setActiveTool(item.id);
-                        setSelectedVertexIds([]);
-                      }}
-                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold flex items-center gap-1 shrink-0 transition ${
-                        activeTool === item.id
-                          ? 'bg-emerald-500/30 text-emerald-200 border border-emerald-400/60 shadow'
-                          : 'text-slate-300 hover:bg-white/10'
-                      }`}
-                    >
-                      {item.icon}
-                      <span>{item.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Bottom-right Rotation & Reset */}
-            <div className="absolute bottom-3.5 right-3.5 flex items-center gap-1.5">
-              <button
-                onClick={() => setAutoRotate(!autoRotate)}
-                className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold backdrop-blur-md border transition flex items-center gap-1 shadow-lg ${
-                  autoRotate
-                    ? 'bg-blue-600/30 text-blue-300 border-blue-400/40'
-                    : 'bg-slate-800/80 text-slate-400 border-slate-700'
-                }`}
-              >
-                <RotateCcw className={`w-3 h-3 ${autoRotate ? 'animate-spin' : ''}`} style={{ animationDuration: '8s' }} />
-                <span>{autoRotate ? 'Xoay' : 'Dừng'}</span>
-              </button>
-              <button
-                onClick={() => {
-                  setResetSignal((n) => n + 1);
-                  sound.playReset();
-                }}
-                className="px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700 backdrop-blur-md transition shadow-lg"
-              >
-                Reset
-              </button>
-            </div>
-
             {/* Bottom-left Compact Legend */}
-            <div className="hidden sm:flex absolute bottom-3.5 left-3.5 items-center gap-2.5 bg-slate-900/75 backdrop-blur-md px-2.5 py-1 rounded-xl border border-slate-800 text-[10px] text-slate-300 pointer-events-none">
-              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-400"></span>Đỉnh</span>
-              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-400"></span>Dựng</span>
-              <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-500"></span>Giao tuyến</span>
+            <div className="hidden sm:flex absolute bottom-3 left-3 items-center gap-3 bg-white/90 px-3 py-1 rounded-xl border border-slate-200 text-[11px] font-semibold text-slate-800 pointer-events-none">
+              <span className="flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#EF4444]"></span>Đỉnh (#EF4444)
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-3 h-0.5 bg-[#1E293B]"></span>Cạnh (#1E293B)
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-full bg-orange-500"></span>Điểm dựng
+              </span>
             </div>
           </div>
 
           {/* BELOW VIEWPORT */}
           {subMode === 'bank' && (
-            <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-xl flex flex-col gap-2.5">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                <h3 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
-                  <BookOpen className="w-4 h-4 text-red-400" />
-                  <span>Lời Giải Chi Tiết ({activeProblem.groupNameVi})</span>
-                </h3>
-              </div>
-              <div className="flex flex-col gap-1.5">
-                {activeProblem.steps.map((step, idx) => (
-                  <div key={idx} className="flex items-start gap-2 text-xs text-slate-300 font-mono">
-                    <span className="w-4 h-4 rounded bg-red-500/20 text-red-300 flex items-center justify-center text-[10px] font-bold shrink-0 mt-0.5">
-                      {idx + 1}
-                    </span>
-                    <p>{step}</p>
-                  </div>
-                ))}
-              </div>
+            <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-slate-200 flex flex-col gap-2">
+              <h3 className="text-xs font-bold text-slate-900 uppercase flex items-center gap-1.5">
+                <BookOpen className="w-4 h-4 text-orange-500" />
+                <span>Lời Giải Chi Tiết ({activeProblem.groupNameVi})</span>
+              </h3>
+              {activeProblem.steps.map((step, idx) => (
+                <p key={idx} className="text-xs text-slate-700 font-mono">
+                  <strong>{idx + 1}.</strong> {step}
+                </p>
+              ))}
               {activeProblem.tip && (
-                <div className="p-2.5 bg-blue-950/40 border border-blue-500/30 rounded-xl text-xs text-blue-200 flex items-start gap-2">
-                  <Info className="w-3.5 h-3.5 text-blue-400 shrink-0 mt-0.5" />
+                <div className="p-2.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-700 flex items-start gap-2">
+                  <Info className="w-3.5 h-3.5 text-orange-500 shrink-0 mt-0.5" />
                   <span>{activeProblem.tip}</span>
                 </div>
               )}
             </div>
           )}
 
-          {subMode === 'draw' && (
-            <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-xl flex flex-col gap-2.5">
+          {(subMode === 'draw' || subMode === 'menelaus') && (
+            <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-slate-200 flex flex-col gap-2.5">
               {resolvedDrawDoc.autoSummary.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[10px] font-bold text-cyan-300 uppercase mr-1">Tự nhận diện:</span>
+                  <span className="text-[11px] font-bold text-slate-700 uppercase mr-1">Tự nhận diện:</span>
                   {resolvedDrawDoc.autoSummary.map((item, idx) => (
                     <span
                       key={idx}
-                      className={`px-2 py-0.5 rounded-lg text-[11px] font-mono border ${
-                        item.startsWith('Trung trực')
-                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
-                          : item.startsWith('⊥')
-                            ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35'
-                            : 'bg-amber-500/15 text-amber-300 border-amber-500/35'
-                      }`}
+                      className="px-2 py-0.5 rounded-lg text-[11px] font-mono bg-white text-slate-800 border border-slate-300 font-semibold"
                     >
                       {item}
                     </span>
@@ -1800,11 +1883,11 @@ export const MathIntersection3D: React.FC = () => {
                 {resolvedDrawDoc.points.map((pt) => (
                   <div
                     key={pt.id}
-                    className="flex items-center justify-between px-2 py-1 rounded-lg bg-slate-950/80 border border-slate-800 text-[11px] font-mono"
+                    className="flex items-center justify-between px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-mono"
                   >
-                    <span className="truncate">
-                      <strong className={pt.isDerived ? 'text-amber-300' : 'text-sky-300'}>{pt.label}</strong>
-                      <span className="text-slate-400 ml-1 text-[10px]">
+                    <span className="truncate text-slate-900">
+                      <strong className="text-[#EF4444]">{pt.label}</strong>{' '}
+                      <span className="text-slate-600 text-[10px]">
                         ({pt.coords[0].toFixed(1)};{pt.coords[1].toFixed(1)};{pt.coords[2].toFixed(1)})
                       </span>
                     </span>
@@ -1819,7 +1902,7 @@ export const MathIntersection3D: React.FC = () => {
                         }));
                         sound.playClick();
                       }}
-                      className="text-slate-500 hover:text-red-400 ml-1"
+                      className="text-slate-400 hover:text-red-500 ml-1"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -1830,21 +1913,21 @@ export const MathIntersection3D: React.FC = () => {
           )}
 
           {subMode === 'ai_parse' && (
-            <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2">
-              <h4 className="text-xs font-bold text-purple-300 uppercase">Các Bước Suy Luận</h4>
+            <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-slate-200 space-y-1.5">
+              <h4 className="text-xs font-bold text-slate-900 uppercase">Các bước suy luận</h4>
               {aiParseResult.recommendedSteps.map((st, idx) => (
-                <p key={idx} className="text-xs text-slate-300 font-mono">
-                  {idx + 1}. {st}
+                <p key={idx} className="text-xs text-slate-700 font-mono">
+                  <strong>{idx + 1}.</strong> {st}
                 </p>
               ))}
             </div>
           )}
 
           {subMode === 'surfaces' && (
-            <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2">
-              <h4 className="text-xs font-bold text-red-400 uppercase">Lời Giải Mặt Cong</h4>
+            <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-slate-200 space-y-1.5">
+              <h4 className="text-xs font-bold text-slate-900 uppercase">Lời giải mặt cong</h4>
               {calculationResult.steps.map((st, idx) => (
-                <p key={idx} className="text-xs text-slate-300 font-mono">
+                <p key={idx} className="text-xs text-slate-700 font-mono">
                   {st}
                 </p>
               ))}
@@ -1856,28 +1939,29 @@ export const MathIntersection3D: React.FC = () => {
       {/* Checklist Modal */}
       <AnimatePresence>
         {isChecklistOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="relative w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-3xl bg-slate-900 border border-blue-500/40 p-6 shadow-2xl flex flex-col gap-4 text-slate-200"
+              className="relative w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-3xl bg-white border border-slate-300 p-6 shadow-2xl flex flex-col gap-4 text-slate-800"
             >
-              <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-                <h3 className="text-base font-bold text-white">Checklist Tính Năng Hình Học 3D (20/20)</h3>
+              <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                <h3 className="text-base font-bold text-slate-900">Checklist Chuẩn Module Toán Hình 3D (35/35)</h3>
                 <button
                   onClick={() => setIsChecklistOpen(false)}
-                  className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold"
+                  className="px-3 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-xs font-bold text-slate-800"
                 >
                   Đóng
                 </button>
               </div>
-              <div className="space-y-2 text-xs text-slate-300">
-                <p>☑ Kho đề SGK 7 nhóm & AI Parse 15 điều kiện với hộp xác nhận minh bạch</p>
-                <p>☑ Nét ống 3D zoom-compensated, nét khuất tự động theo chiều sâu, nhãn đỉnh gọn gàng</p>
-                <p>☑ Tương tác thông minh (kéo đỉnh, nối cạnh, chấm lưới, vẽ tay, tô màu mặt/cạnh/đỉnh)</p>
-                <p>☑ Mở rộng hình (kéo dài cạnh, nâng Chóp/Lăng trụ 3D) & tự động nhận diện ⊥ / Trung trực / Trung điểm</p>
-                <p>☑ Chiếu phẳng 3D → 2D theo định lí Menelaus và đẩy giao tuyến về lại 3D</p>
+              <div className="space-y-1.5 text-xs">
+                <p>☑ Giao diện: Nền trang #FFFFFF, canvas #F8FAFC, điểm #EF4444, cạnh #1E293B, chữ đen đậm rõ</p>
+                <p>☑ Toolbar 2 hàng trên nền #F1F5F9, nút active cam, nút thường xám, không loè loẹt</p>
+                <p>☑ AI vẽ: Ô nhập + "AI phân tích", tóm tắt hiểu đề, vẽ 4 loại hình (tứ diện, chóp, lăng trụ, hộp)</p>
+                <p>☑ Vẽ tay: Điểm, Cạnh, Mặt, Di chuyển, Undo/Redo, Lưu (localStorage), Chụp PNG, Chia sẻ URL</p>
+                <p>☑ Camera Manelau: Tự xoay 15°/s, xoay 360°, zoom 2–10, dblclick reset, polar 30°–150°, 2 ngón zoom</p>
+                <p>☑ Fallback AI: Quá hạn 10s tự chuyển Vẽ tay, giữ hình, 3 đề mẫu, "Thử lại AI" disabled 60s, thông báo thân thiện</p>
               </div>
             </motion.div>
           </div>

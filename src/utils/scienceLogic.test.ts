@@ -956,3 +956,25 @@ test('Menelaus 3D->2D: Preserves Menelaus ratio product = 1, detects parallel ca
   assert.equal(resolved.filledFaces.length, 1);
   assert.equal(resolved.filledFaces[0].color, '#a855f7');
 });
+
+test('AI Parser: Correctly classifies and builds all 4 core solid types (tứ diện, chóp, lăng trụ, hộp)', async () => {
+  const { parseGeometryText } = await import('./geometryConditionParser.ts');
+
+  const tetra = parseGeometryText('Cho tứ diện ABCD có M là trung điểm AB.');
+  assert.equal(tetra.solidType, 'tetrahedron');
+  assert.ok(tetra.geometryDoc.points.some((p) => p.id === 'M'));
+
+  const pyramid = parseGeometryText('Cho hình chóp S.ABCD có đáy là hình vuông.');
+  assert.equal(pyramid.solidType, 'pyramid_square');
+  assert.ok(pyramid.geometryDoc.points.some((p) => p.id === 'S'));
+
+  const prism = parseGeometryText("Cho lăng trụ ABC.A'B'C' có mặt cắt qua A'.");
+  assert.equal(prism.solidType, 'prism');
+  assert.equal(prism.geometryDoc.points.length, 6);
+  assert.equal(prism.geometryDoc.edges.length, 9);
+
+  const box = parseGeometryText("Cho hình hộp ABCD.A'B'C'D' tìm giao tuyến.");
+  assert.equal(box.solidType, 'box');
+  assert.equal(box.geometryDoc.points.length, 8);
+  assert.equal(box.geometryDoc.edges.length, 12);
+});
