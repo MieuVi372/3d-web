@@ -4,6 +4,10 @@
  * generates confirmation "Tôi hiểu rằng...", and produces 3D visualization objects.
  */
 
+import { resolveGeometryDoc } from './geometryDoc.ts';
+import type { DocEdge, DocPlane, DocPoint, DocRightAngle, GeometryDoc } from './geometryDoc.ts';
+import type { V3 } from './geometryOps.ts';
+
 export interface ParsedConditionItem {
   id: number;
   type: string;
@@ -48,6 +52,7 @@ export interface ParseResult {
   missingInfoQuestions: ClarificationQuestion[]; // "Thiếu thông tin -> Hỏi lại"
   ambiguities: ClarificationQuestion[]; // "Nhiều cách hiểu -> Đưa lựa chọn"
   canGenerate3D: boolean;
+  geometryDoc: GeometryDoc;
   computed3DGeometry?: {
     points: { name: string; coords: [number, number, number]; role: string; formula?: string }[];
     edges: { from: string; to: string; dashed?: boolean }[];
@@ -57,7 +62,14 @@ export interface ParseResult {
   recommendedSteps: string[];
 }
 
-export function parseGeometryText(text: string): ParseResult {
+function parseVietnameseNumber(s: string): number {
+  return parseFloat(s.replace(',', '.'));
+}
+
+export function parseGeometryText(
+  text: string,
+  clarifications: Record<string, string> = {}
+): ParseResult {
   const normalized = text.toLowerCase().trim();
   const conditions: ParsedConditionItem[] = [];
   const understanding: string[] = [];
@@ -260,53 +272,245 @@ export function parseGeometryText(text: string): ParseResult {
     });
   }
 
-  // TẠO CẤU TRÚC 3D NỘI SUY (Tọa độ thực tế)
-  let computedPoints: ComputedPoint3D[] = [];
-  let computedEdges: ComputedEdge3D[] = [];
+  // TẠO CẤU TRÚC GEOMETRYDOC TỪ DỮ KIỆN PARSE ĐƯỢC + CLARIFICATIONS
+  const docPoints: DocPoint[] = [];
+  const docEdges: DocEdge[] = [];
+  const docPlanes: DocPlane[] = [];
+  const docRightAngles: DocRightAngle[] = [];
 
-  if (solidType === 'tetrahedron') {
-    computedPoints = [
-      { name: 'A', coords: [0, 2.2, 0], role: 'Đỉnh trên' },
-      { name: 'B', coords: [-1.8, -1.0, 1.2], role: 'Đỉnh đáy 1' },
-      { name: 'C', coords: [1.8, -1.0, 1.2], role: 'Đỉnh đáy 2' },
-      { name: 'D', coords: [0, -1.0, -1.8], role: 'Đỉnh đáy 3' },
-      { name: 'M', coords: [-0.9, 0.6, 0.6], role: 'Trung điểm AB', formula: 'M = (A+B)/2' },
-      { name: 'N', coords: [0.9, 0.6, 0.6], role: 'Trung điểm AC', formula: 'N = (A+C)/2' },
-      { name: 'P', coords: [-0.9, -1.0, -0.3], role: 'Trung điểm BD', formula: 'P = (B+D)/2' },
-    ];
-    computedEdges = [
-      { from: 'A', to: 'B', dashed: false },
-      { from: 'A', to: 'C', dashed: false },
-      { from: 'A', to: 'D', dashed: false },
-      { from: 'B', to: 'C', dashed: false },
-      { from: 'B', to: 'D', dashed: true },
-      { from: 'C', to: 'D', dashed: true },
-    ];
-  } else {
-    // Chóp tứ giác S.ABCD
-    computedPoints = [
-      { name: 'S', coords: [0, 2.5, 0], role: 'Đỉnh chóp' },
-      { name: 'A', coords: [-1.8, -1.0, 1.2], role: 'Đỉnh đáy A' },
-      { name: 'B', coords: [1.6, -1.0, 1.2], role: 'Đỉnh đáy B' },
-      { name: 'C', coords: [1.4, -1.0, -1.0], role: 'Đỉnh đáy C' },
-      { name: 'D', coords: [-1.2, -1.0, -1.0], role: 'Đỉnh đáy D' },
-      { name: 'O', coords: [0, -1.0, 0.1], role: 'Tâm đáy O', formula: 'AC ∩ BD' },
-      { name: 'M', coords: [-0.9, 0.75, 0.6], role: 'Điểm trên SA', formula: 'M = (S+A)/2' },
-    ];
-    computedEdges = [
-      { from: 'S', to: 'A', dashed: false },
-      { from: 'S', to: 'B', dashed: false },
-      { from: 'S', to: 'C', dashed: false },
-      { from: 'S', to: 'D', dashed: true },
-      { from: 'A', to: 'B', dashed: false },
-      { from: 'B', to: 'C', dashed: false },
-      { from: 'C', to: 'D', dashed: true },
-      { from: 'D', to: 'A', dashed: true },
-      { from: 'A', to: 'C', dashed: true },
-      { from: 'B', to: 'D', dashed: true },
-      { from: 'S', to: 'O', dashed: true },
-    ];
+  const upsertPoint = (pt: DocPoint) => {
+    const idx = docPoints.findIndex((p) => p.id === pt.id);
+    if (idx >= 0) docPoints[idx] = pt;
+    else docPoints.push(pt);
+  };
+
+  // Kiểm tra tọa độ tường minh A(x; y; z) hoặc A(x, y, z)
+  const explicitCoords: { name: string; p: V3 }[] = [];
+  const coordRegex = /([A-Z][0-9']?)\s*\(\s*([-+]?\d+(?:[.,]\d+)?)\s*;\s*([-+]?\d+(?:[.,]\d+)?)\s*;\s*([-+]?\d+(?:[.,]\d+)?)\s*\)/g;
+  let cm: RegExpExecArray | null;
+  while ((cm = coordRegex.exec(text)) !== null) {
+    explicitCoords.push({
+      name: cm[1],
+      p: [parseVietnameseNumber(cm[2]), parseVietnameseNumber(cm[3]), parseVietnameseNumber(cm[4])],
+    });
   }
+  if (explicitCoords.length === 0) {
+    const commaCoordRegex = /([A-Z][0-9']?)\s*\(\s*([-+]?\d+(?:\.\d+)?)\s*,\s*([-+]?\d+(?:\.\d+)?)\s*,\s*([-+]?\d+(?:\.\d+)?)\s*\)/g;
+    while ((cm = commaCoordRegex.exec(text)) !== null) {
+      explicitCoords.push({
+        name: cm[1],
+        p: [parseFloat(cm[2]), parseFloat(cm[3]), parseFloat(cm[4])],
+      });
+    }
+  }
+
+  // Kiểm tra số đo cạnh (VD: AB = 4, SA = 5, h = 4)
+  const dimMatch = (edgeName: string): number | null => {
+    const re = new RegExp(`\\b${edgeName}\\s*=\\s*(\\d+(?:[.,]\\d+)?)`, 'i');
+    const hit = text.match(re);
+    return hit ? parseVietnameseNumber(hit[1]) : null;
+  };
+  const scaleFactor = (() => {
+    const ab = dimMatch('AB');
+    const sa = dimMatch('SA');
+    const hVal = dimMatch('h');
+    const raw = sa || ab || hVal;
+    if (!raw) return 1;
+    return Math.max(0.65, Math.min(1.6, raw / 3.5));
+  })();
+
+  if (explicitCoords.length >= 3) {
+    explicitCoords.forEach((c) => upsertPoint({ id: c.name, label: c.name, def: { k: 'free', p: c.p }, role: 'Tọa độ nhập' }));
+    for (let i = 0; i < explicitCoords.length; i++) {
+      for (let j = i + 1; j < explicitCoords.length; j++) {
+        docEdges.push({ a: explicitCoords[i].name, b: explicitCoords[j].name, role: 'solid' });
+      }
+    }
+    understanding.push(`Nhận diện ${explicitCoords.length} điểm từ tọa độ tường minh (${explicitCoords.map((c) => c.name).join(', ')}).`);
+  } else if (solidType === 'tetrahedron') {
+    const s = scaleFactor;
+    upsertPoint({ id: 'A', label: 'A', def: { k: 'free', p: [0, 2.2 * s, 0] }, role: 'Đỉnh A' });
+    upsertPoint({ id: 'B', label: 'B', def: { k: 'free', p: [-1.8 * s, -1.0, 1.2 * s] }, role: 'Đỉnh B' });
+    upsertPoint({ id: 'C', label: 'C', def: { k: 'free', p: [1.8 * s, -1.0, 1.2 * s] }, role: 'Đỉnh C' });
+    upsertPoint({ id: 'D', label: 'D', def: { k: 'free', p: [0, -1.0, -1.8 * s] }, role: 'Đỉnh D' });
+    docEdges.push(
+      { a: 'A', b: 'B' },
+      { a: 'A', b: 'C' },
+      { a: 'A', b: 'D' },
+      { a: 'B', b: 'C' },
+      { a: 'B', b: 'D' },
+      { a: 'C', b: 'D' }
+    );
+  } else if (solidType === 'prism') {
+    const s = scaleFactor;
+    upsertPoint({ id: 'A', label: 'A', def: { k: 'free', p: [-1.5 * s, -1.1, 1.0 * s] } });
+    upsertPoint({ id: 'B', label: 'B', def: { k: 'free', p: [1.5 * s, -1.1, 1.0 * s] } });
+    upsertPoint({ id: 'C', label: 'C', def: { k: 'free', p: [0, -1.1, -1.5 * s] } });
+    upsertPoint({ id: "A'", label: "A'", def: { k: 'free', p: [-1.5 * s, 1.7 * s, 1.0 * s] } });
+    upsertPoint({ id: "B'", label: "B'", def: { k: 'free', p: [1.5 * s, 1.7 * s, 1.0 * s] } });
+    upsertPoint({ id: "C'", label: "C'", def: { k: 'free', p: [0, 1.7 * s, -1.5 * s] } });
+    docEdges.push(
+      { a: 'A', b: 'B' }, { a: 'B', b: 'C' }, { a: 'C', b: 'A' },
+      { a: "A'", b: "B'" }, { a: "B'", b: "C'" }, { a: "C'", b: "A'" },
+      { a: 'A', b: "A'" }, { a: 'B', b: "B'" }, { a: 'C', b: "C'" }
+    );
+  } else {
+    const s = scaleFactor;
+    const heightChoice = clarifications['q-height-type'] || '';
+    const trapChoice = clarifications['q-trapezoid-ratio'] || '';
+    const isSaPerp =
+      normalized.includes('sa vuông góc') ||
+      normalized.includes('sa ⊥') ||
+      heightChoice.includes('SA vuông góc');
+    const isSkew = heightChoice.includes('Chóp xiên');
+
+    const apexX = isSaPerp ? -1.8 * s : isSkew ? 0.55 * s : 0;
+    const apexZ = isSaPerp ? 1.2 * s : isSkew ? 0.45 * s : 0;
+
+    let dScale = 1.0;
+    let cScale = 1.0;
+    if (solidType === 'pyramid_trapezoid') {
+      if (trapChoice.includes('CD = 2AB')) {
+        dScale = 1.35;
+        cScale = 1.35;
+      } else {
+        dScale = 0.65;
+        cScale = 0.65;
+      }
+    }
+
+    upsertPoint({ id: 'S', label: 'S', def: { k: 'free', p: [apexX, 2.4 * s, apexZ] }, role: 'Đỉnh S' });
+    upsertPoint({ id: 'A', label: 'A', def: { k: 'free', p: [-1.8 * s, -1.0, 1.2 * s] }, role: 'Đỉnh A' });
+    upsertPoint({ id: 'B', label: 'B', def: { k: 'free', p: [1.6 * s, -1.0, 1.2 * s] }, role: 'Đỉnh B' });
+    upsertPoint({
+      id: 'C',
+      label: 'C',
+      def: { k: 'free', p: [1.5 * s * cScale, -1.0, -1.1 * s] },
+      role: 'Đỉnh C',
+    });
+    upsertPoint({
+      id: 'D',
+      label: 'D',
+      def: { k: 'free', p: [-1.4 * s * dScale, -1.0, -1.1 * s] },
+      role: 'Đỉnh D',
+    });
+    upsertPoint({ id: 'O', label: 'O', def: { k: 'mid', a: 'A', b: 'C' }, role: 'Tâm đáy O' });
+
+    docEdges.push(
+      { a: 'S', b: 'A' }, { a: 'S', b: 'B' }, { a: 'S', b: 'C' }, { a: 'S', b: 'D' },
+      { a: 'A', b: 'B' }, { a: 'B', b: 'C' }, { a: 'C', b: 'D' }, { a: 'D', b: 'A' },
+      { a: 'A', b: 'C', role: 'aux', forceDashed: true },
+      { a: 'B', b: 'D', role: 'aux', forceDashed: true }
+    );
+    if (isSaPerp) {
+      docRightAngles.push({ vertex: 'A', a: 'S', b: 'B' });
+    }
+  }
+
+  // Luôn nạp thêm hoặc ghi đè các tọa độ tường minh (1-2 điểm như P(0;1.5;1))
+  if (explicitCoords.length > 0 && explicitCoords.length < 3) {
+    explicitCoords.forEach((c) =>
+      upsertPoint({ id: c.name, label: c.name, def: { k: 'free', p: c.p }, role: 'Tọa độ nhập' })
+    );
+    understanding.push(
+      `Nhận diện tọa độ tường minh: ${explicitCoords.map((c) => `${c.name}(${c.p.join('; ')})`).join(', ')}.`
+    );
+  }
+
+  // Bắt tên trung điểm: "M là trung điểm AB" hoặc "M, N lần lượt là trung điểm AB, CD"
+  const singleMidRegex = /([A-Z])\s+là\s+trung\s+điểm\s*(?:của)?\s*(?:cạnh|đoạn)?\s*([A-Z]{2})/g;
+  let sm: RegExpExecArray | null;
+  while ((sm = singleMidRegex.exec(text)) !== null) {
+    const ptName = sm[1];
+    const seg = sm[2];
+    upsertPoint({
+      id: ptName,
+      label: ptName,
+      def: { k: 'mid', a: seg[0], b: seg[1] },
+      role: `Trung điểm ${seg}`,
+    });
+  }
+
+  const pairMidRegex = /([A-Z])\s*,\s*([A-Z])\s*(?:lần\s+lượt)?\s*là\s*trung\s+điểm\s*(?:của)?\s*([A-Z]{2})\s*,\s*([A-Z]{2})/g;
+  while ((sm = pairMidRegex.exec(text)) !== null) {
+    upsertPoint({ id: sm[1], label: sm[1], def: { k: 'mid', a: sm[3][0], b: sm[3][1] }, role: `Trung điểm ${sm[3]}` });
+    upsertPoint({ id: sm[2], label: sm[2], def: { k: 'mid', a: sm[4][0], b: sm[4][1] }, role: `Trung điểm ${sm[4]}` });
+  }
+
+  // Bắt điểm chia tỉ lệ: "IA = 2IB" hoặc "AP = 2PD"
+  const segRatioRegex = /([A-Z])([A-Z])\s*=\s*(\d+(?:[.,]\d+)?)\s*\2([A-Z])/g;
+  while ((sm = segRatioRegex.exec(text)) !== null) {
+    const a = sm[1];
+    const pt = sm[2];
+    const k = parseVietnameseNumber(sm[3]);
+    const b = sm[4];
+    upsertPoint({ id: pt, label: pt, def: { k: 'ratio', a, b, ratioK: k }, role: `${a}${pt} = ${k}${pt}${b}` });
+  }
+
+  // Bắt trọng tâm: "G là trọng tâm tam giác ABC"
+  const centroidRegex = /([A-Z])\s+là\s+trọng\s+tâm\s*(?:tam\s+giác)?\s*([A-Z]{3})/g;
+  while ((sm = centroidRegex.exec(text)) !== null) {
+    upsertPoint({
+      id: sm[1],
+      label: sm[1],
+      def: { k: 'centroid', of: [sm[2][0], sm[2][1], sm[2][2]] },
+      role: `Trọng tâm △${sm[2]}`,
+    });
+  }
+
+  // Bắt phương trình mặt phẳng: (P): 2x - y + z - 3 = 0
+  const planeEqRegex = /(\([A-Z]\)\s*:)?\s*([-+]?\d*(?:[.,]\d+)?)x\s*([-+]\s*\d*(?:[.,]\d+)?)y\s*([-+]\s*\d*(?:[.,]\d+)?)z\s*([-+]\s*\d+(?:[.,]\d+)?)?\s*=\s*0/i;
+  const peq = text.match(planeEqRegex);
+  if (peq) {
+    const parseCoeff = (raw: string | undefined): number => {
+      if (!raw) return 0;
+      const clean = raw.replace(/\s+/g, '').replace(',', '.');
+      if (clean === '' || clean === '+') return 1;
+      if (clean === '-') return -1;
+      return parseFloat(clean);
+    };
+    const A = parseCoeff(peq[2]);
+    const B = parseCoeff(peq[3]);
+    const C = parseCoeff(peq[4]);
+    const D = peq[5] ? parseFloat(peq[5].replace(/\s+/g, '').replace(',', '.')) : 0;
+    docPlanes.push({ id: 'P-eq', eq: [A, B, C, D], label: `${A}x + ${B}y + ${C}z + ${D} = 0` });
+    understanding.push(`Nhận diện phương trình mặt phẳng cắt: ${A}x + ${B}y + ${C}z + ${D} = 0.`);
+  }
+
+  // Bắt mặt phẳng cắt theo 3 chữ cái: mp(MNP) hoặc (ABM)
+  const planeNameRegex = /(?:mp|mặt\s+phẳng)?\s*\(([A-Z]{3})\)/g;
+  const parsedPlanes: string[] = [];
+  while ((sm = planeNameRegex.exec(text)) !== null) {
+    parsedPlanes.push(sm[1]);
+  }
+  const availableIds = new Set(docPoints.map((p) => p.id));
+  for (const plName of parsedPlanes) {
+    const [p1, p2, p3] = [plName[0], plName[1], plName[2]];
+    if (availableIds.has(p1) && availableIds.has(p2) && availableIds.has(p3)) {
+      docPlanes.push({ id: `plane-${plName}`, through: [p1, p2, p3], label: `(${plName})` });
+      break; // Render primary cutting plane clearly
+    }
+  }
+
+  const geometryDoc: GeometryDoc = {
+    points: docPoints,
+    edges: docEdges,
+    planes: docPlanes,
+    rightAngles: docRightAngles,
+  };
+
+  const resolved = resolveGeometryDoc(geometryDoc);
+  const computedPoints: ComputedPoint3D[] = resolved.points.map((p) => ({
+    name: p.label,
+    coords: p.coords,
+    role: p.role || (p.isDerived ? 'Điểm dựng hình' : 'Đỉnh khối'),
+    formula: p.role,
+  }));
+  const computedEdges: ComputedEdge3D[] = resolved.edges.map((e) => ({
+    from: e.a,
+    to: e.b,
+    dashed: e.forceDashed ?? e.role === 'aux',
+  }));
 
   const recommendedSteps = [
     `Bước 1: Nhận diện cấu trúc ${solidTypeNameVi} và các điểm/mặt phẳng đã cho.`,
@@ -320,16 +524,17 @@ export function parseGeometryText(text: string): ParseResult {
     solidType,
     solidTypeNameVi,
     detectedEntities: {
-      vertices: ['S', 'A', 'B', 'C', 'D'],
-      specialPoints: ['M', 'N', 'P', 'O', 'G'],
-      lines: ['SO', 'MN', 'AB', 'CD'],
-      planes: ['(SAC)', '(SBD)', '(MNP)'],
+      vertices: docPoints.filter((p) => p.def.k === 'free').map((p) => p.label),
+      specialPoints: docPoints.filter((p) => p.def.k !== 'free').map((p) => p.label),
+      lines: docEdges.map((e) => `${e.a}${e.b}`),
+      planes: docPlanes.map((pl) => pl.label || pl.id),
     },
     conditions,
     understandingSummary: understanding,
     missingInfoQuestions: missingQuestions,
     ambiguities,
     canGenerate3D: true,
+    geometryDoc,
     computed3DGeometry: {
       points: computedPoints,
       edges: computedEdges,

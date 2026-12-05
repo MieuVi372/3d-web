@@ -779,3 +779,99 @@ test('AI Auto-Detect Engine: Covers all 10 reaction groups, priority ranking, an
   ]);
   assert.equal(tooMany.friendlyNotice?.kind, 'too_many');
 });
+
+test('GeometryOps: Vector math, divideByRatio, planeFrom3, convexHull, and sectionPolygon', async () => {
+  const { divideByRatio, planeFrom3, convexHull, sectionPolygon, len, sub } = await import('./geometryOps.ts');
+
+  // Ratio point I on AB such that IA = 2 IB -> I = (A + 2B)/3
+  const I = divideByRatio([0, 0, 0], [3, 6, 9], 2);
+  assert.ok(Math.abs(I[0] - 2) < 1e-6);
+  assert.ok(Math.abs(I[1] - 4) < 1e-6);
+  assert.ok(Math.abs(I[2] - 6) < 1e-6);
+
+  // Unit cube convex hull: 8 vertices -> 12 edges
+  const cubePts: [number, number, number][] = [
+    [-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1],
+    [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1],
+  ];
+  const hull = convexHull(cubePts);
+  assert.equal(hull.edges.length, 12, 'Cube hull must have 12 edges');
+  assert.equal(hull.faces.length, 6, 'Cube hull must have 6 faces');
+
+  // Horizontal slice plane y = 0 intersects cube in a 4-vertex square
+  const pl = planeFrom3([-1, 0, -1], [1, 0, -1], [1, 0, 1]);
+  assert.ok(pl !== null);
+  const poly = sectionPolygon(pl!, cubePts, hull.edges);
+  assert.equal(poly.length, 4, 'Horizontal cut of unit cube gives 4 vertices');
+  for (const v of poly) {
+    assert.ok(Math.abs(v[1]) < 1e-6, 'All cut polygon vertices lie on y=0');
+  }
+  assert.ok(len(sub(poly[0], poly[1])) > 1.5);
+});
+
+test('GeometryDoc: Resolves derived points including tetra-02 ratio I on AB and parser coordinates', async () => {
+  const { GEOMETRY_PROBLEMS } = await import('../data/geometryProblemsData.ts');
+  const { problemToGeometryDoc, resolveGeometryDoc } = await import('./geometryDoc.ts');
+  const { parseGeometryText } = await import('./geometryConditionParser.ts');
+
+  const tetra02 = GEOMETRY_PROBLEMS.find((p) => p.id === 'tetra-02');
+  assert.ok(tetra02, 'tetra-02 problem must exist');
+  const doc = problemToGeometryDoc(tetra02!);
+  const resolved = resolveGeometryDoc(doc);
+
+  const pA = resolved.coordsMap.get('A')!;
+  const pB = resolved.coordsMap.get('B')!;
+  const pI = resolved.coordsMap.get('I')!;
+  assert.ok(pA && pB && pI);
+  // ratioK = 0.5 => AI = 1/3 AB
+  const expectedX = pA[0] + (pB[0] - pA[0]) / 3;
+  const expectedY = pA[1] + (pB[1] - pA[1]) / 3;
+  const expectedZ = pA[2] + (pB[2] - pA[2]) / 3;
+  assert.ok(Math.abs(pI[0] - expectedX) < 1e-6);
+  assert.ok(Math.abs(pI[1] - expectedY) < 1e-6);
+  assert.ok(Math.abs(pI[2] - expectedZ) < 1e-6);
+
+  // Parser handles explicit coordinates + plane equation
+  const parsed = parseGeometryText('P(1; 2; -1), (Q): 2x - y + z - 3 = 0');
+  assert.ok(parsed.geometryDoc.points.some((p) => p.id === 'P'));
+  assert.ok(parsed.geometryDoc.planes.some((pl) => 'eq' in pl));
+});
+
+test('LabPhysics: Graduation mL ticks, Newton heating/cooling, pH estimation, and indicators', async () => {
+  const {
+    buildGraduationTicks,
+    fillToMl,
+    mlToFill,
+    stepTemperature,
+    estimatePH,
+    indicatorColor,
+    isIndicatorClear,
+  } = await import('./labPhysics.ts');
+
+  const ticks = buildGraduationTicks(20, 2);
+  assert.equal(ticks.length, 19);
+  assert.equal(ticks.filter((t) => t.major).length, 4, 'Major ticks at 5, 10, 15, 20 mL');
+
+  // Round-trip volume conversion near 10 mL
+  const f10 = mlToFill(10);
+  const mlBack = fillToMl(f10);
+  assert.ok(Math.abs(mlBack - 10) < 0.05, `Expected ~10 mL round-trip, got ${mlBack}`);
+
+  // Lamp heating climbs up and stops at boiling point 100°C
+  let t = 25;
+  for (let i = 0; i < 120; i++) t = stepTemperature(t, 0.25, { lampOn: true });
+  assert.equal(t, 100);
+  // Cooling moves back toward ambient 25°C
+  const cooled = stepTemperature(100, 10, { lampOn: false });
+  assert.ok(cooled < 100 && cooled > 25);
+
+  // Acidic, neutral, basic pH + indicator colors
+  assert.ok(estimatePH([{ id: 'HCl', volumeMl: 10, molarity: 1 }]) < 1);
+  assert.equal(estimatePH([{ id: 'HCl', volumeMl: 10, molarity: 1 }, { id: 'NaOH', volumeMl: 10, molarity: 1 }]), 7);
+  assert.ok(estimatePH([{ id: 'NaOH', volumeMl: 10, molarity: 1 }]) > 13);
+
+  assert.equal(indicatorColor('litmus', 1), 0xdc2626);
+  assert.equal(indicatorColor('phenolphthalein', 11), 0xdb2777);
+  assert.equal(isIndicatorClear('phenolphthalein', 7), true);
+  assert.equal(isIndicatorClear('phenolphthalein', 10), false);
+});

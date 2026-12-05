@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -11,6 +11,12 @@ import {
   darkenHexColor,
   getPrecipitateStage,
 } from '../utils/testTubePhysics';
+import { isBoiling } from '../utils/labPhysics';
+import { createBench } from './lab3d/createBench';
+import { createLamp } from './lab3d/createLamp';
+import { createBottle, HoverPreview, PourCommand } from './lab3d/createBottle';
+import { createStirRod } from './lab3d/createStirRod';
+import { createGraduationOverlay, createLabFxPool } from './lab3d/labFx';
 
 export interface RealisticTestTubeProps {
   fillLevel: number; // 0..1
@@ -19,9 +25,14 @@ export interface RealisticTestTubeProps {
   colorLerpSec?: number; // Custom liquid color transition duration (default 0.5s, 5.0s for Fe+CuSO4)
   pourColorHex?: number | null;
   isPouring?: boolean;
+  pour?: PourCommand | null;
+  hoverReagent?: HoverPreview | null;
+  dragOver?: boolean;
   shakeNonce?: number; // Incrementing triggers 1s shake animation
+  stirNonce?: number; // Incrementing triggers glass stir rod animation
   temperatureC?: number; // Real-time temperature slider (15..100°C)
   isHeating?: boolean;
+  lampOn?: boolean;
   isGlowing?: boolean; // Chemiluminescence pulsing point light + emissive
   glowColorHex?: number | null; // Optional custom glow color (e.g. #22C55E green for P+O2)
   glowPulseHz?: number; // Custom glow pulse frequency in Hz (e.g. 2Hz for P+O2)
@@ -45,6 +56,8 @@ export interface RealisticTestTubeProps {
   stopperPopNonce?: number;
   autoRotate?: boolean;
   onTubeClick?: () => void;
+  onPourImpact?: (nonce: number) => void;
+  onPick?: (part: 'tube' | 'lamp' | 'stopper') => void;
   onRegisterCapture?: (captureFn: () => string | null) => void;
 }
 
@@ -119,8 +132,11 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     colorLerpSec: props.colorLerpSec ?? 0.5,
     pourColorHex: props.pourColorHex ?? props.liquidColorHex,
     isPouring: Boolean(props.isPouring),
+    hoverReagent: props.hoverReagent ?? null,
+    dragOver: Boolean(props.dragOver),
     temperatureC: props.temperatureC ?? 25,
     isHeating: Boolean(props.isHeating),
+    lampOn: Boolean(props.lampOn),
     isGlowing: Boolean(props.isGlowing),
     glowColorHex: props.glowColorHex ?? null,
     glowPulseHz: props.glowPulseHz ?? 1.0,
@@ -145,6 +161,12 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
   const pourRippleRef = useRef<number>(0);
   const prevReactionSigRef = useRef<string>('');
   const prevShakeNonceRef = useRef<number>(props.shakeNonce ?? 0);
+  const prevStirNonceRef = useRef<number>(props.stirNonce ?? 0);
+  const prevPourNonceRef = useRef<number>(props.pour?.nonce ?? 0);
+  const activePourNonceRef = useRef<number>(0);
+  const pendingPourRef = useRef<PourCommand | null>(null);
+  const pendingStirRef = useRef<boolean>(false);
+  const pendingPopSparksRef = useRef<boolean>(false);
   const prevDropNonceRef = useRef<number>(props.dropNonce ?? 0);
   const prevPopNonceRef = useRef<number>(props.stopperPopNonce ?? 0);
 
@@ -163,17 +185,16 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
   });
 
   const onTubeClickRef = useRef(props.onTubeClick);
+  const onPourImpactRef = useRef(props.onPourImpact);
+  const onPickRef = useRef(props.onPick);
   const onRegisterCaptureRef = useRef(props.onRegisterCapture);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onTubeClickRef.current = props.onTubeClick;
-  }, [props.onTubeClick]);
-
-  useEffect(() => {
+    onPourImpactRef.current = props.onPourImpact;
+    onPickRef.current = props.onPick;
     onRegisterCaptureRef.current = props.onRegisterCapture;
-  }, [props.onRegisterCapture]);
 
-  useEffect(() => {
     stateRef.current = {
       fillLevel: props.fillLevel,
       liquidColorHex: props.liquidColorHex,
@@ -181,8 +202,11 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
       colorLerpSec: props.colorLerpSec ?? 0.5,
       pourColorHex: props.pourColorHex ?? props.liquidColorHex,
       isPouring: Boolean(props.isPouring),
+      hoverReagent: props.hoverReagent ?? null,
+      dragOver: Boolean(props.dragOver),
       temperatureC: props.temperatureC ?? 25,
       isHeating: Boolean(props.isHeating),
+      lampOn: Boolean(props.lampOn),
       isGlowing: Boolean(props.isGlowing),
       glowColorHex: props.glowColorHex ?? null,
       glowPulseHz: props.glowPulseHz ?? 1.0,
@@ -206,34 +230,7 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     if (props.isPouring) {
       pourRippleRef.current = 1.0;
     }
-  }, [
-    props.fillLevel,
-    props.liquidColorHex,
-    props.isClearLiquid,
-    props.colorLerpSec,
-    props.pourColorHex,
-    props.isPouring,
-    props.temperatureC,
-    props.isHeating,
-    props.isGlowing,
-    props.glowColorHex,
-    props.glowPulseHz,
-    props.hasBubbles,
-    props.bubbleColorHex,
-    props.hasPrecipitate,
-    props.precipitateColorHex,
-    props.hasFumes,
-    props.fumeColorHex,
-    props.fumeDirection,
-    props.solidColorHex,
-    props.solidDissolve,
-    props.solidCoatColorHex,
-    props.dropColorHex,
-    props.showDropper,
-    props.isStoppered,
-    props.pressureAtm,
-    props.autoRotate,
-  ]);
+  });
 
   useEffect(() => {
     const nonce = props.shakeNonce ?? 0;
@@ -242,6 +239,22 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
       shakeTimerRef.current = 1.0;
     }
   }, [props.shakeNonce]);
+
+  useEffect(() => {
+    const nonce = props.stirNonce ?? 0;
+    if (nonce !== prevStirNonceRef.current) {
+      prevStirNonceRef.current = nonce;
+      pendingStirRef.current = true;
+    }
+  }, [props.stirNonce]);
+
+  useEffect(() => {
+    const cmd = props.pour;
+    if (cmd && cmd.nonce !== prevPourNonceRef.current) {
+      prevPourNonceRef.current = cmd.nonce;
+      pendingPourRef.current = cmd;
+    }
+  }, [props.pour]);
 
   useEffect(() => {
     const nonce = props.dropNonce ?? 0;
@@ -266,6 +279,7 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
         burstPuff: 1.0,
       };
       shakeTimerRef.current = 0.55;
+      pendingPopSparksRef.current = true;
     }
   }, [props.stopperPopNonce]);
 
@@ -275,6 +289,9 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
 
     const isSoftwareGl = isSoftwareGlEnv();
     const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
     const width = container.clientWidth || 560;
     const height = container.clientHeight || 500;
 
@@ -284,10 +301,10 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
 
     // 2. Single Camera (360° orbit, zoom strictly clamped 2.0 - 10.0, pan disabled)
     const camera = new THREE.PerspectiveCamera(40, width / height, 0.05, 60);
-    let camYaw = 0.3;
-    let camPitch = 0.24;
-    let camDist = 2.65;
-    const targetLookAt = new THREE.Vector3(0, 0.06, 0);
+    let camYaw = 0.25;
+    let camPitch = 0.22;
+    let camDist = 2.95;
+    const targetLookAt = new THREE.Vector3(0, 0.08, 0);
 
     const updateCameraPos = () => {
       camera.position.set(
@@ -447,9 +464,31 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     });
     const glassMesh = new THREE.Mesh(glassGeo, glassMat);
     glassMesh.name = 'TestTubeGlass';
+    glassMesh.userData.pick = 'tube';
     glassMesh.renderOrder = 6;
     glassMesh.castShadow = !isSoftwareGl;
     testTubeGroup.add(glassMesh);
+
+    // Workbench, 3-slot wooden rack, alcohol lamp, animated pour bottle, stir rod, mL graduation & FX pool
+    const benchRig = createBench(glassGeo, glassMat, isSoftwareGl, isMobile);
+    masterGroup.add(benchRig.group);
+
+    const lampRig = createLamp();
+    masterGroup.add(lampRig.group);
+    testTubeGroup.add(lampRig.clampMesh);
+
+    const bottleRig = createBottle();
+    masterGroup.add(bottleRig.group);
+    testTubeGroup.add(bottleRig.mouthRing);
+
+    const stirRodRig = createStirRod();
+    testTubeGroup.add(stirRodRig.group);
+
+    const gradOverlay = createGraduationOverlay();
+    testTubeGroup.add(gradOverlay.group);
+
+    const fxPool = createLabFxPool(reducedMotion);
+    masterGroup.add(fxPool.points);
 
     // Fresnel Rim Edge Highlight Shell
     const fresnelMat = new THREE.ShaderMaterial({
@@ -740,6 +779,7 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     });
     const stopperMesh = new THREE.Mesh(stopperGeo, stopperMat);
     stopperMesh.position.set(0, 1.18, 0);
+    stopperMesh.userData.pick = 'stopper';
     stopperMesh.visible = false;
     stopperMesh.renderOrder = 5;
     testTubeGroup.add(stopperMesh);
@@ -747,7 +787,7 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     // -----------------------------------------------------------------------
     // 5. PRECIPITATE (300 particles, 4 stages: burst -> suspend -> settle -> stable)
     // -----------------------------------------------------------------------
-    const PPT_COUNT = isMobile ? 150 : LIQUID_LAYER_SPEC.precipitateCount; // 300 desktop
+    const PPT_COUNT = reducedMotion ? 150 : isMobile ? 150 : LIQUID_LAYER_SPEC.precipitateCount; // 300 desktop
     const pptGeo = new THREE.SphereGeometry(0.0085, 6, 5);
     const pptMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
@@ -942,13 +982,34 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
       lastPointerPos = { x: clientX, y: clientY };
     };
 
+    const raycaster = new THREE.Raycaster();
+    const pickNdc = new THREE.Vector2();
+
     const onPointerUp = (clientX: number, clientY: number) => {
       if (!isDragging) return;
       isDragging = false;
       const dist = Math.hypot(clientX - pointerDownPos.x, clientY - pointerDownPos.y);
       if (dist < 6) {
-        shakeTimerRef.current = 1.0;
-        onTubeClickRef.current?.();
+        const rect = domElem.getBoundingClientRect();
+        pickNdc.x = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+        pickNdc.y = -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+        raycaster.setFromCamera(pickNdc, camera);
+        const hits = raycaster.intersectObjects([stopperMesh, lampRig.group, glassMesh], true);
+        const picked = hits.find((h) => h.object.visible && h.object.userData?.pick)?.object.userData.pick as
+          | 'tube'
+          | 'lamp'
+          | 'stopper'
+          | undefined;
+
+        if (picked === 'lamp') {
+          onPickRef.current?.('lamp');
+        } else if (picked === 'stopper') {
+          onPickRef.current?.('stopper');
+        } else {
+          shakeTimerRef.current = 1.0;
+          onPickRef.current?.('tube');
+          onTubeClickRef.current?.();
+        }
       }
     };
 
@@ -965,9 +1026,9 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
       updateCameraPos();
     };
     const handleDoubleClick = () => {
-      camYaw = 0.3;
-      camPitch = 0.24;
-      camDist = 2.65;
+      camYaw = 0.25;
+      camPitch = 0.22;
+      camDist = 2.95;
       updateCameraPos();
     };
 
@@ -1074,10 +1135,29 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
         }
       }
 
-      // 1. Auto-rotation around Y axis (12°/s)
-      if (s.autoRotate && !isDragging) {
+      // 1. Auto-rotation around Y axis (12°/s, respects prefers-reduced-motion)
+      if (s.autoRotate && !reducedMotion && !isDragging) {
         masterGroup.rotation.y += 0.21 * dt;
       }
+
+      // Trigger pending animations cleanly inside tick
+      if (pendingPourRef.current) {
+        activePourNonceRef.current = pendingPourRef.current.nonce;
+        bottleRig.triggerPour(pendingPourRef.current);
+        pendingPourRef.current = null;
+      }
+      if (pendingStirRef.current) {
+        stirRodRig.triggerStir();
+        pendingStirRef.current = false;
+      }
+      if (pendingPopSparksRef.current) {
+        fxPool.emitSparks(new THREE.Vector3(0, 0.65, 0), 0xfacc15, 24);
+        pendingPopSparksRef.current = false;
+      }
+
+      // Alcohol lamp slide + test-tube lift (+0.30)
+      const lampState = lampRig.update(dt, t, s.lampOn);
+      testTubeGroup.position.y = -0.58 + lampState.tubeLiftY;
 
       // 2. Shake + Pressure vibration
       const pressureTremble =
@@ -1176,15 +1256,24 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
       darkRingMat.color.copy(ringColorObj);
       darkRingMat.opacity = s.isClearLiquid ? 0.48 : 0.88;
 
-      // Luminescence internal PointLight (strictly capped <= 0.28 so total scene lights <= 1.98 <= 2.0)
-      glowLight.color.copy(glowColorObj);
-      glowLight.intensity = glowFactor * (0.1 + glowPulse * 0.18);
+      // Luminescence OR Alcohol Lamp internal PointLight (strictly capped <= 0.28 so total scene lights <= 1.98 <= 2.0)
+      if (s.isGlowing) {
+        glowLight.color.copy(glowColorObj);
+        glowLight.position.set(0, -0.2 + lampState.tubeLiftY, 0.2);
+        glowLight.intensity = glowFactor * (0.1 + glowPulse * 0.18);
+      } else if (lampState.flameStrength > 0.02) {
+        glowLight.color.setHex(0xfb923c);
+        glowLight.position.set(0, -0.38, 0.15);
+        glowLight.intensity = lampState.flameStrength * (0.18 + 0.08 * Math.sin(t * 20));
+      } else {
+        glowLight.intensity = 0;
+      }
 
-      // Update caustic floor
+      // Update caustic floor (also glows warm amber under alcohol lamp)
       causticUniforms.uTime.value = t;
       causticUniforms.uColor.value.copy(s.isGlowing ? glowColorObj : currentLiquidColor);
       causticUniforms.uFill.value = currentFill;
-      causticUniforms.uHeat.value = heatFactor;
+      causticUniforms.uHeat.value = Math.max(heatFactor, lampState.flameStrength * 0.85);
       causticUniforms.uGlow.value = glowFactor * (0.6 + 0.4 * glowPulse);
 
       // 5. Scale 4-Layer Liquid Geometry + Meniscus Ripples
@@ -1193,6 +1282,25 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
       const totalLiquidHeight = Math.max(0.15, currentFill * 0.96);
       const colHeight = Math.max(0.005, totalLiquidHeight - 0.146);
       const meniscusBaseY = Math.max(0.148, totalLiquidHeight);
+
+      // Animated pouring bottle + hover ghost + mouth glow + stir rod + mL readout
+      const meniscusWorldY = testTubeGroup.position.y + (hasLiquid ? meniscusBaseY : 0.15);
+      const bottleResult = bottleRig.update(
+        dt,
+        t,
+        meniscusWorldY,
+        s.hoverReagent,
+        s.dragOver,
+        () => {
+          pourRippleRef.current = 1.0;
+          if (activePourNonceRef.current > 0) {
+            onPourImpactRef.current?.(activePourNonceRef.current);
+          }
+        }
+      );
+      const stirIntensity = stirRodRig.update(dt, hasLiquid ? meniscusBaseY : 0.35);
+      gradOverlay.updateReadout(currentFill, meniscusBaseY);
+      const activeRipple = Math.max(pourRippleRef.current, bottleResult.impactRipple, stirIntensity * 0.65);
 
       if (hasLiquid) {
         liquidCol.visible = totalLiquidHeight > 0.15;
@@ -1217,7 +1325,7 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
             liquidRadius,
             t,
             shakeTimerRef.current,
-            pourRippleRef.current
+            activeRipple
           );
           posAttr.setY(i, vy);
         }
@@ -1436,12 +1544,20 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
         fumeInst.instanceMatrix.needsUpdate = true;
       }
 
-      // Shimmering heat wave above mouth when hot
+      // Shimmering heat wave above mouth when hot + shared FX pool (lamp sparks & boiling steam)
       heatWaveMesh.visible = hasLiquid && heatFactor > 0.08 && !s.isStoppered;
       if (heatWaveMesh.visible) {
         heatWaveUniforms.uTime.value = t;
         heatWaveUniforms.uIntensity.value = heatFactor;
       }
+
+      const boilingNow = hasLiquid && isBoiling(s.temperatureC) && !s.isStoppered;
+      fxPool.update(
+        dt,
+        s.lampOn,
+        boilingNow,
+        new THREE.Vector3(0, testTubeGroup.position.y + 1.2, 0)
+      );
 
       // Render frame
       if (composer) {
@@ -1517,6 +1633,12 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
       heatWaveMat.dispose();
       causticDisc.geometry.dispose();
       causticMat.dispose();
+      benchRig.dispose();
+      lampRig.dispose();
+      bottleRig.dispose();
+      stirRodRig.dispose();
+      gradOverlay.dispose();
+      fxPool.dispose();
       envTarget.dispose();
       composer?.dispose();
       renderer.dispose();

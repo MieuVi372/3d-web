@@ -53,18 +53,26 @@ export function setupStudioLighting(scene: THREE.Scene, keyColor: number = 0xfff
 }
 
 /**
- * Safely dispose a Three.js object hierarchy
+ * Safely dispose a Three.js object hierarchy (meshes, lines, sprites, points, and textures)
  */
 export function disposeHierarchy(obj: THREE.Object3D): void {
   obj.traverse((child) => {
-    if ((child as THREE.Mesh).isMesh) {
-      const mesh = child as THREE.Mesh;
-      if (mesh.geometry) mesh.geometry.dispose();
-      if (Array.isArray(mesh.material)) {
-        mesh.material.forEach((m) => m.dispose());
-      } else if (mesh.material) {
-        mesh.material.dispose();
-      }
+    const anyChild = child as unknown as {
+      geometry?: THREE.BufferGeometry;
+      material?: THREE.Material | THREE.Material[];
+    };
+    if (anyChild.geometry) {
+      anyChild.geometry.dispose();
+    }
+    if (anyChild.material) {
+      const mats = Array.isArray(anyChild.material) ? anyChild.material : [anyChild.material];
+      mats.forEach((m) => {
+        const texMat = m as THREE.Material & { map?: THREE.Texture | null };
+        if (texMat.map) {
+          texMat.map.dispose();
+        }
+        m.dispose();
+      });
     }
   });
 }

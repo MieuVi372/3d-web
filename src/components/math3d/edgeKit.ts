@@ -1,0 +1,493 @@
+import * as THREE from 'three';
+import { ResolvedGeometryDoc } from '../../utils/geometryDoc';
+import { V3, cross, len, mul, sub, unit } from '../../utils/geometryOps';
+import { createLabelSprite } from '../../utils/threeHelpers';
+
+export interface EdgeKitOptions {
+  showCoordinates: boolean;
+  hiddenLineDepth: boolean;
+  selectedVertexIds?: string[];
+  hoveredEdgeIndex?: number | null;
+}
+
+export interface EdgeKitHandle {
+  group: THREE.Group;
+  vertexMeshes: THREE.Mesh[];
+  edgeHitboxes: THREE.Mesh[];
+  pulsingRings: THREE.Mesh[];
+  updateZoomScale: (camDist: number, t: number) => void;
+}
+
+let sharedHaloTex: THREE.CanvasTexture | null = null;
+function getHaloTexture(): THREE.CanvasTexture {
+  if (sharedHaloTex) return sharedHaloTex;
+  const cvs = document.createElement('canvas');
+  cvs.width = 64;
+  cvs.height = 64;
+  const ctx = cvs.getContext('2d')!;
+  const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+  grad.addColorStop(0.4, 'rgba(125, 211, 252, 0.45)');
+  grad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  sharedHaloTex = new THREE.CanvasTexture(cvs);
+  sharedHaloTex.colorSpace = THREE.SRGBColorSpace;
+  return sharedHaloTex;
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+
+function setCylinderMatrix(
+  mat4: THREE.Matrix4,
+  p1: THREE.Vector3,
+  p2: THREE.Vector3,
+  radius: number
+): void {
+  const dir = p2.clone().sub(p1);
+  const dist = dir.length();
+  if (dist < 1e-5) {
+    mat4.makeScale(0, 0, 0);
+    return;
+  }
+  const mid = p1.clone().add(p2).multiplyScalar(0.5);
+  const quat = new THREE.Quaternion().setFromUnitVectors(UP, dir.normalize());
+  mat4.compose(mid, quat, new THREE.Vector3(radius, dist, radius));
+}
+
+interface SegmentRecord {
+  p1: THREE.Vector3;
+  p2: THREE.Vector3;
+  baseRadius: number;
+}
+
+function buildDashSegments(
+  p1: THREE.Vector3,
+  p2: THREE.Vector3,
+  dashLen = 0.12,
+  gapLen = 0.08
+): [THREE.Vector3, THREE.Vector3][] {
+  const segs: [THREE.Vector3, THREE.Vector3][] = [];
+  const total = p1.distanceTo(p2);
+  if (total < 1e-4) return segs;
+  const dir = p2.clone().sub(p1).normalize();
+  let cur = 0;
+  while (cur < total) {
+    const end = Math.min(total, cur + dashLen);
+    segs.push([
+      p1.clone().addScaledVector(dir, cur),
+      p1.clone().addScaledVector(dir, end),
+    ]);
+    cur += dashLen + gapLen;
+  }
+  return segs;
+}
+
+/**
+ * Builds crisp 3D cylinder edges (visible solid + depth-tested 3D hidden dashes),
+ * fan-triangulated 3D cross-section polygons, vector arrows, right-angle markers, and detailed vertex sprites.
+ */
+export function buildGeometryVisuals(
+  resolved: ResolvedGeometryDoc,
+  options: EdgeKitOptions
+): EdgeKitHandle {
+  const group = new THREE.Group();
+  group.name = 'GeometryVisuals';
+  const vertexMeshes: THREE.Mesh[] = [];
+  const edgeHitboxes: THREE.Mesh[] = [];
+  const pulsingRings: THREE.Mesh[] = [];
+
+  const unitCylGeo = new THREE.CylinderGeometry(1, 1, 1, 10);
+
+  // 1. Depth-only Convex Hull Occluder for true hidden-line rendering
+  if (options.hiddenLineDepth && resolved.hull.faces.length >= 4 && resolved.hullPoints.length >= 4) {
+    const posArr: number[] = [];
+    for (const face of resolved.hull.faces) {
+      for (let i = 1; i + 1 < face.length; i++) {
+        const a = resolved.hullPoints[face[0]];
+        const b = resolved.hullPoints[face[i]];
+        const c = resolved.hullPoints[face[i + 1]];
+        posArr.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+      }
+    }
+    if (posArr.length >= 9) {
+      const hullGeo = new THREE.BufferGeometry();
+      hullGeo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+      hullGeo.computeVertexNormals();
+      const occluderMat = new THREE.MeshBasicMaterial({
+        colorWrite: false,
+        depthWrite: true,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: 1.5,
+        polygonOffsetUnits: 1.5,
+      });
+      const occluder = new THREE.Mesh(hullGeo, occluderMat);
+      occluder.renderOrder = -1;
+      group.add(occluder);
+
+      // Subtle translucent body tint so faces read clearly in 3D space
+      const shellMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.06,
+        roughness: 0.7,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const shell = new THREE.Mesh(hullGeo, shellMat);
+      shell.renderOrder = 0;
+      group.add(shell);
+    }
+  }
+
+  // 2. Collect visible & hidden/dashed cylinder segments
+  const solidVisibleSegs: SegmentRecord[] = [];
+  const hiddenDashSegs: SegmentRecord[] = [];
+  const auxDashSegs: SegmentRecord[] = [];
+
+  const hitboxMat = new THREE.MeshBasicMaterial({ visible: false });
+
+  resolved.edges.forEach((edge, eIdx) => {
+    const p1 = new THREE.Vector3(...edge.p1);
+    const p2 = new THREE.Vector3(...edge.p2);
+    const isHovered = options.hoveredEdgeIndex === eIdx;
+    const baseR = isHovered ? 0.042 : edge.role === 'aux' ? 0.02 : 0.028;
+
+    if (edge.role === 'aux' || edge.forceDashed) {
+      for (const [d1, d2] of buildDashSegments(p1, p2, 0.12, 0.08)) {
+        auxDashSegs.push({ p1: d1, p2: d2, baseRadius: 0.019 });
+      }
+    } else {
+      solidVisibleSegs.push({ p1, p2, baseRadius: baseR });
+      if (options.hiddenLineDepth) {
+        for (const [d1, d2] of buildDashSegments(p1, p2, 0.12, 0.08)) {
+          hiddenDashSegs.push({ p1: d1, p2: d2, baseRadius: 0.02 });
+        }
+      }
+    }
+
+    // Invisible slightly wider cylinder hitbox for edge clicking / splitting
+    const hitLen = p1.distanceTo(p2);
+    if (hitLen > 0.05) {
+      const hitGeo = new THREE.CylinderGeometry(0.09, 0.09, hitLen, 6);
+      const hitMesh = new THREE.Mesh(hitGeo, hitboxMat);
+      hitMesh.position.copy(p1).add(p2).multiplyScalar(0.5);
+      hitMesh.quaternion.setFromUnitVectors(UP, p2.clone().sub(p1).normalize());
+      hitMesh.userData = { pickType: 'edge', edgeIndex: eIdx, a: edge.a, b: edge.b };
+      group.add(hitMesh);
+      edgeHitboxes.push(hitMesh);
+    }
+  });
+
+  // 3. Collect red glowing cross-section polygon borders & highlight segments
+  const redVisibleSegs: SegmentRecord[] = [];
+  const redDashSegs: SegmentRecord[] = [];
+
+  for (const sec of resolved.sections) {
+    const poly = sec.polygon;
+    if (poly.length >= 3) {
+      // Fan-triangulate 3D polygon directly in world coordinates (fixes horizontal ShapeGeometry bug!)
+      const triVerts: number[] = [];
+      for (let i = 1; i + 1 < poly.length; i++) {
+        triVerts.push(
+          poly[0][0], poly[0][1], poly[0][2],
+          poly[i][0], poly[i][1], poly[i][2],
+          poly[i + 1][0], poly[i + 1][1], poly[i + 1][2]
+        );
+      }
+      const fillGeo = new THREE.BufferGeometry();
+      fillGeo.setAttribute('position', new THREE.Float32BufferAttribute(triVerts, 3));
+      fillGeo.computeVertexNormals();
+      const fillMat = new THREE.MeshBasicMaterial({
+        color: 0xef4444,
+        transparent: true,
+        opacity: 0.24,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        depthTest: false,
+      });
+      const fillMesh = new THREE.Mesh(fillGeo, fillMat);
+      fillMesh.renderOrder = 3;
+      group.add(fillMesh);
+
+      for (let i = 0; i < poly.length; i++) {
+        const a = new THREE.Vector3(...poly[i]);
+        const b = new THREE.Vector3(...poly[(i + 1) % poly.length]);
+        redVisibleSegs.push({ p1: a, p2: b, baseRadius: 0.036 });
+        if (options.hiddenLineDepth) {
+          for (const [d1, d2] of buildDashSegments(a, b, 0.12, 0.08)) {
+            redDashSegs.push({ p1: d1, p2: d2, baseRadius: 0.024 });
+          }
+        }
+      }
+    }
+  }
+
+  for (const [h1, h2] of resolved.highlightSegments) {
+    const a = new THREE.Vector3(...h1);
+    const b = new THREE.Vector3(...h2);
+    redVisibleSegs.push({ p1: a, p2: b, baseRadius: 0.038 });
+    if (options.hiddenLineDepth) {
+      for (const [d1, d2] of buildDashSegments(a, b, 0.12, 0.08)) {
+        redDashSegs.push({ p1: d1, p2: d2, baseRadius: 0.025 });
+      }
+    }
+  }
+
+  // Instantiate InstancedMeshes for crisp 1-draw-call edge rendering
+  const instancedBatches: { mesh: THREE.InstancedMesh; segs: SegmentRecord[] }[] = [];
+  const makeBatch = (
+    segs: SegmentRecord[],
+    mat: THREE.Material,
+    renderOrder: number
+  ) => {
+    if (segs.length === 0) return;
+    const inst = new THREE.InstancedMesh(unitCylGeo, mat, segs.length);
+    inst.renderOrder = renderOrder;
+    const m4 = new THREE.Matrix4();
+    segs.forEach((s, idx) => {
+      setCylinderMatrix(m4, s.p1, s.p2, s.baseRadius);
+      inst.setMatrixAt(idx, m4);
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    group.add(inst);
+    instancedBatches.push({ mesh: inst, segs });
+  };
+
+  makeBatch(
+    solidVisibleSegs,
+    new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      roughness: 0.45,
+      metalness: 0.15,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.12,
+    }),
+    1
+  );
+
+  makeBatch(
+    hiddenDashSegs,
+    new THREE.MeshBasicMaterial({
+      color: 0x94a3b8,
+      depthFunc: THREE.GreaterDepth,
+      depthWrite: false,
+      transparent: true,
+      opacity: 0.72,
+    }),
+    2
+  );
+
+  makeBatch(
+    auxDashSegs,
+    new THREE.MeshBasicMaterial({
+      color: 0x94a3b8,
+      transparent: true,
+      opacity: 0.72,
+    }),
+    1
+  );
+
+  makeBatch(
+    redVisibleSegs,
+    new THREE.MeshStandardMaterial({
+      color: 0xef4444,
+      emissive: 0xef4444,
+      emissiveIntensity: 0.85,
+      roughness: 0.25,
+    }),
+    4
+  );
+
+  makeBatch(
+    redDashSegs,
+    new THREE.MeshBasicMaterial({
+      color: 0xf87171,
+      depthFunc: THREE.GreaterDepth,
+      depthWrite: false,
+      transparent: true,
+      opacity: 0.85,
+    }),
+    5
+  );
+
+  // 4. Right-angle perpendicular square markers (3 crisp short cylinders)
+  const rightMat = new THREE.MeshStandardMaterial({
+    color: 0x22d3ee,
+    emissive: 0x22d3ee,
+    emissiveIntensity: 0.4,
+    roughness: 0.4,
+  });
+  resolved.rightAngles.forEach((ra) => {
+    const uA = unit(sub(ra.pA, ra.pVertex));
+    const uB = unit(sub(ra.pB, ra.pVertex));
+    const size = 0.28;
+    const pV = new THREE.Vector3(...ra.pVertex);
+    const p1 = pV.clone().add(new THREE.Vector3(...mul(uA, size)));
+    const p2 = pV.clone().add(new THREE.Vector3(...mul(uB, size)));
+    const pCorner = p1.clone().add(new THREE.Vector3(...mul(uB, size)));
+    const m4 = new THREE.Matrix4();
+    [
+      [p1, pCorner],
+      [p2, pCorner],
+    ].forEach(([s, e]) => {
+      const mesh = new THREE.Mesh(unitCylGeo, rightMat);
+      setCylinderMatrix(m4, s, e, 0.016);
+      mesh.applyMatrix4(m4);
+      group.add(mesh);
+    });
+  });
+
+  // 5. Vector arrows (Shaft cylinder + Cone head + Label)
+  resolved.arrows.forEach((arr) => {
+    const dirV = new THREE.Vector3(...arr.dir);
+    const arrowLen = Math.max(0.4, dirV.length());
+    const normDir = dirV.clone().normalize();
+    const fromV = new THREE.Vector3(...arr.from);
+    const endV = fromV.clone().addScaledVector(normDir, arrowLen);
+
+    const arrowMat = new THREE.MeshStandardMaterial({
+      color: arr.color,
+      emissive: arr.color,
+      emissiveIntensity: 0.35,
+      roughness: 0.4,
+    });
+    const shaftLen = Math.max(0.15, arrowLen - 0.18);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, shaftLen, 10), arrowMat);
+    shaft.position.copy(fromV).addScaledVector(normDir, shaftLen / 2);
+    shaft.quaternion.setFromUnitVectors(UP, normDir);
+    group.add(shaft);
+
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.18, 12), arrowMat);
+    head.position.copy(fromV).addScaledVector(normDir, shaftLen + 0.09);
+    head.quaternion.setFromUnitVectors(UP, normDir);
+    group.add(head);
+
+    if (arr.label) {
+      const lbl = createLabelSprite(arr.label, {
+        fontSize: 44,
+        textColor: '#7dd3fc',
+        bgColor: 'rgba(15, 23, 42, 0.88)',
+        borderColor: '#38bdf8',
+        borderWidth: 2,
+        scale: [0.85, 0.42, 1],
+      });
+      lbl.position.copy(endV).add(new THREE.Vector3(0, 0.2, 0));
+      group.add(lbl);
+    }
+  });
+
+  // 6. Vertices (emissive sphere + additive halo + optional coordinate subtitle)
+  const haloTex = getHaloTexture();
+  const selectedSet = new Set(options.selectedVertexIds ?? []);
+
+  resolved.points.forEach((pt) => {
+    const isSelected = selectedSet.has(pt.id);
+    const colHex = isSelected ? 0xfb923c : pt.isDerived ? 0xfacc15 : 0x38bdf8;
+    const sphereMat = new THREE.MeshStandardMaterial({
+      color: colHex,
+      emissive: colHex,
+      emissiveIntensity: isSelected ? 0.85 : 0.45,
+      roughness: 0.35,
+      depthTest: !pt.isDerived,
+    });
+    const sphereGeo = new THREE.SphereGeometry(isSelected ? 0.115 : pt.isDerived ? 0.088 : 0.095, 18, 18);
+    const sphere = new THREE.Mesh(sphereGeo, sphereMat);
+    sphere.position.set(...pt.coords);
+    sphere.renderOrder = pt.isDerived ? 6 : 4;
+    sphere.userData = { pickType: 'vertex', vertexId: pt.id, isDerived: pt.isDerived };
+    group.add(sphere);
+    vertexMeshes.push(sphere);
+
+    const haloMat = new THREE.SpriteMaterial({
+      map: haloTex,
+      color: colHex,
+      transparent: true,
+      opacity: isSelected ? 0.9 : 0.55,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      depthTest: false,
+    });
+    const halo = new THREE.Sprite(haloMat);
+    halo.scale.set(isSelected ? 0.46 : 0.32, isSelected ? 0.46 : 0.32, 1);
+    halo.position.set(...pt.coords);
+    halo.renderOrder = 5;
+    group.add(halo);
+
+    const coordSub = options.showCoordinates
+      ? `(${pt.coords[0].toFixed(1)}; ${pt.coords[1].toFixed(1)}; ${pt.coords[2].toFixed(1)})`
+      : undefined;
+    const lbl = createLabelSprite(pt.label, {
+      fontSize: coordSub ? 56 : 52,
+      textColor: isSelected ? '#fb923c' : pt.isDerived ? '#facc15' : '#ffffff',
+      bgColor: 'rgba(15, 23, 42, 0.88)',
+      borderColor: isSelected ? '#fb923c' : pt.isDerived ? '#facc15' : '#38bdf8',
+      borderWidth: 2,
+      subText: coordSub,
+      subTextColor: '#cbd5e1',
+      width: coordSub ? 640 : 320,
+      height: coordSub ? 280 : 200,
+      scale: coordSub ? [0.95, 0.44, 1] : [0.56, 0.35, 1],
+    });
+    lbl.position.set(pt.coords[0] + 0.18, pt.coords[1] + 0.22, pt.coords[2] + 0.15);
+    lbl.renderOrder = 7;
+    group.add(lbl);
+  });
+
+  // 7. Pulsing Intersection Ring Markers (I = d ∩ (P))
+  resolved.intersections.forEach((inter) => {
+    const ringGeo = new THREE.RingGeometry(0.11, 0.15, 28);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xef4444,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+      depthTest: false,
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.position.set(...inter.coords);
+    ring.renderOrder = 8;
+    group.add(ring);
+    pulsingRings.push(ring);
+
+    const lbl = createLabelSprite(inter.label, {
+      fontSize: 44,
+      textColor: '#fca5a5',
+      bgColor: 'rgba(127, 29, 29, 0.85)',
+      borderColor: '#ef4444',
+      borderWidth: 2,
+      scale: [1.1, 0.46, 1],
+    });
+    lbl.position.set(inter.coords[0], inter.coords[1] + 0.32, inter.coords[2]);
+    lbl.renderOrder = 9;
+    group.add(lbl);
+  });
+
+  // Dispose unused unitCylGeo if no batches were created
+  if (instancedBatches.length === 0 && resolved.rightAngles.length === 0) {
+    unitCylGeo.dispose();
+  }
+
+  return {
+    group,
+    vertexMeshes,
+    edgeHitboxes,
+    pulsingRings,
+    updateZoomScale: (camDist: number, t: number) => {
+      const zoomFactor = Math.max(0.75, Math.min(1.65, Math.sqrt(Math.max(2, camDist) / 6.8)));
+      const m4 = new THREE.Matrix4();
+      for (const batch of instancedBatches) {
+        batch.segs.forEach((s, idx) => {
+          setCylinderMatrix(m4, s.p1, s.p2, s.baseRadius * zoomFactor);
+          batch.mesh.setMatrixAt(idx, m4);
+        });
+        batch.mesh.instanceMatrix.needsUpdate = true;
+      }
+      for (const ring of pulsingRings) {
+        const pulse = 1 + 0.18 * Math.sin(t * 4.5);
+        ring.scale.setScalar(pulse);
+      }
+    },
+  };
+}

@@ -1,0 +1,543 @@
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
+import * as THREE from 'three';
+import { GeometryDoc, resolveGeometryDoc } from '../../utils/geometryDoc';
+import { V3 } from '../../utils/geometryOps';
+import { createEduRenderer, disposeHierarchy } from '../../utils/threeHelpers';
+import { buildGeometryVisuals, EdgeKitHandle } from './edgeKit';
+
+export type DrawTool =
+  | 'orbit'
+  | 'add_point'
+  | 'add_edge'
+  | 'split_edge'
+  | 'add_plane'
+  | 'move_point';
+
+export type WorkPlaneKind = 'oxz' | 'oxy' | 'oyz';
+
+export interface CurvedSurfacesPayload {
+  surface1Type: 'plane' | 'sphere' | 'cone' | 'cylinder' | 'paraboloid';
+  surface2Type: 'plane' | 'sphere' | 'cone' | 'cylinder' | 'paraboloid';
+  plane1: { a: number; b: number; c: number; d: number };
+  sphere1: { cx: number; cy: number; cz: number; r: number };
+  cone1: { a: number; b: number; c: number };
+  cylinder1: { a: number; b: number; r: number };
+  plane2: { a: number; b: number; c: number; d: number };
+  sphere2: { cx: number; cy: number; cz: number; r: number };
+  resultType: string;
+  resultDetails: {
+    center?: [number, number, number];
+    radius?: number;
+    direction?: [number, number, number];
+    pointOnLine?: [number, number, number];
+  };
+}
+
+export interface GeometryStageProps {
+  doc: GeometryDoc | null;
+  surfaces?: CurvedSurfacesPayload | null;
+  autoRotate: boolean;
+  showCoordinates: boolean;
+  hiddenLineDepth: boolean;
+  activeTool: DrawTool;
+  workPlane: WorkPlaneKind;
+  workElevation: number;
+  selectedVertexIds: string[];
+  resetSignal?: number;
+  onPlacePoint?: (coords: V3) => void;
+  onMoveFreePoint?: (id: string, coords: V3) => void;
+  onSelectVertex?: (id: string) => void;
+  onClickEdge?: (a: string, b: string, ratioT: number) => void;
+}
+
+function snapHalf(v: number): number {
+  return Math.round(v * 2) / 2;
+}
+
+/**
+ * Persistent single-mount Three.js Geometry Stage.
+ * Never destroys/recreates WebGLRenderer when doc, tools, or parameters change;
+ * orbits the camera cleanly and renders crisp 3D cylinder edges + interactive drawing aids.
+ */
+export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
+  const mountRef = useRef<HTMLDivElement>(null);
+  const contentGroupRef = useRef<THREE.Group | null>(null);
+  const kitRef = useRef<EdgeKitHandle | null>(null);
+  const gridHelperRef = useRef<THREE.GridHelper | null>(null);
+  const snapRingRef = useRef<THREE.Mesh | null>(null);
+  const previewLineRef = useRef<THREE.Mesh | null>(null);
+  const camStateRef = useRef({ yaw: 0.45, pitch: 0.32, dist: 6.8 });
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const resolvedRef = useRef<ReturnType<typeof resolveGeometryDoc> | null>(null);
+
+  const propsRef = useRef(props);
+  useLayoutEffect(() => {
+    propsRef.current = props;
+  });
+
+  // 1. Mount Three.js stage ONCE
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    const width = container.clientWidth || 700;
+    const height = container.clientHeight || 500;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0f172a);
+
+    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 120);
+    cameraRef.current = camera;
+
+    const updateCam = () => {
+      const { yaw, pitch, dist } = camStateRef.current;
+      camera.position.set(
+        dist * Math.sin(yaw) * Math.cos(pitch),
+        dist * Math.sin(pitch),
+        dist * Math.cos(yaw) * Math.cos(pitch)
+      );
+      camera.lookAt(0, 0, 0);
+    };
+    updateCam();
+
+    const canvas = document.createElement('canvas');
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    canvas.style.display = 'block';
+    canvas.style.touchAction = 'none';
+    container.innerHTML = '';
+    container.appendChild(canvas);
+
+    const renderer = createEduRenderer(canvas);
+    renderer.setSize(width, height);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.85));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
+    dirLight.position.set(6, 9, 5);
+    scene.add(dirLight);
+    const cyanFill = new THREE.PointLight(0x38bdf8, 0.55, 18);
+    cyanFill.position.set(-5, -2, 4);
+    scene.add(cyanFill);
+
+    // Working grid plane + subtle coordinate axes
+    const gridHelper = new THREE.GridHelper(8, 16, 0x334155, 0x1e293b);
+    gridHelper.position.y = propsRef.current.workElevation;
+    scene.add(gridHelper);
+    gridHelperRef.current = gridHelper;
+
+    const axesHelper = new THREE.AxesHelper(1.2);
+    axesHelper.position.set(-3.4, -1.45, -3.4);
+    scene.add(axesHelper);
+
+    // Snap cursor ring for direct 3D drawing
+    const snapRingGeo = new THREE.RingGeometry(0.08, 0.13, 24);
+    const snapRingMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+      depthTest: false,
+    });
+    const snapRing = new THREE.Mesh(snapRingGeo, snapRingMat);
+    snapRing.rotation.x = -Math.PI / 2;
+    snapRing.visible = false;
+    snapRing.renderOrder = 10;
+    scene.add(snapRing);
+    snapRingRef.current = snapRing;
+
+    // Live edge preview cylinder when drawing an edge
+    const prevGeo = new THREE.CylinderGeometry(0.022, 0.022, 1, 8);
+    const prevMat = new THREE.MeshBasicMaterial({
+      color: 0x7dd3fc,
+      transparent: true,
+      opacity: 0.75,
+    });
+    const prevMesh = new THREE.Mesh(prevGeo, prevMat);
+    prevMesh.visible = false;
+    scene.add(prevMesh);
+    previewLineRef.current = prevMesh;
+
+    const contentGroup = new THREE.Group();
+    scene.add(contentGroup);
+    contentGroupRef.current = contentGroup;
+
+    // Pointer / Raycaster interaction
+    const raycaster = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    let isOrbitDragging = false;
+    let draggingPointId: string | null = null;
+    let downPos = { x: 0, y: 0 };
+    let lastPos = { x: 0, y: 0 };
+    let lastInteract = 0;
+
+    const getWorkPlaneObj = (): THREE.Plane => {
+      const p = propsRef.current;
+      if (p.workPlane === 'oxy') return new THREE.Plane(new THREE.Vector3(0, 0, 1), -p.workElevation);
+      if (p.workPlane === 'oyz') return new THREE.Plane(new THREE.Vector3(1, 0, 0), -p.workElevation);
+      return new THREE.Plane(new THREE.Vector3(0, 1, 0), -p.workElevation);
+    };
+
+    const raycastWorkPlane = (clientX: number, clientY: number, shiftSnapHalf = true): V3 | null => {
+      const rect = canvas.getBoundingClientRect();
+      ndc.x = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      ndc.y = -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+      raycaster.setFromCamera(ndc, camera);
+      const hit = new THREE.Vector3();
+      if (!raycaster.ray.intersectPlane(getWorkPlaneObj(), hit)) return null;
+      const clampCoord = (v: number) => Math.max(-4, Math.min(4, shiftSnapHalf ? snapHalf(v) : Number(v.toFixed(2))));
+      return [clampCoord(hit.x), clampCoord(hit.y), clampCoord(hit.z)];
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      downPos = { x: e.clientX, y: e.clientY };
+      lastPos = { x: e.clientX, y: e.clientY };
+      lastInteract = Date.now();
+
+      const cur = propsRef.current;
+      if (cur.activeTool === 'move_point' && kitRef.current) {
+        const rect = canvas.getBoundingClientRect();
+        ndc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+        ndc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+        raycaster.setFromCamera(ndc, camera);
+        const hits = raycaster.intersectObjects(kitRef.current.vertexMeshes, false);
+        const freeHit = hits.find((h) => !h.object.userData.isDerived);
+        if (freeHit) {
+          draggingPointId = freeHit.object.userData.vertexId;
+          canvas.setPointerCapture(e.pointerId);
+          return;
+        }
+      }
+      isOrbitDragging = true;
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const cur = propsRef.current;
+
+      if (draggingPointId) {
+        const pt = raycastWorkPlane(e.clientX, e.clientY, !e.shiftKey);
+        if (pt) {
+          cur.onMoveFreePoint?.(draggingPointId, pt);
+        }
+        lastInteract = Date.now();
+        return;
+      }
+
+      if (isOrbitDragging) {
+        const dx = e.clientX - lastPos.x;
+        const dy = e.clientY - lastPos.y;
+        lastPos = { x: e.clientX, y: e.clientY };
+        camStateRef.current.yaw -= dx * 0.008;
+        camStateRef.current.pitch = Math.max(-1.15, Math.min(1.25, camStateRef.current.pitch + dy * 0.006));
+        updateCam();
+        lastInteract = Date.now();
+        return;
+      }
+
+      // Snap cursor preview when drawing
+      if (cur.activeTool === 'add_point' || cur.activeTool === 'add_edge') {
+        const pt = raycastWorkPlane(e.clientX, e.clientY, !e.shiftKey);
+        if (pt) {
+          snapRing.visible = true;
+          snapRing.position.set(pt[0], pt[1] + 0.01, pt[2]);
+          if (cur.workPlane === 'oxy') snapRing.rotation.set(0, 0, 0);
+          else if (cur.workPlane === 'oyz') snapRing.rotation.set(0, Math.PI / 2, 0);
+          else snapRing.rotation.set(-Math.PI / 2, 0, 0);
+
+          if (cur.activeTool === 'add_edge' && cur.selectedVertexIds.length === 1 && resolvedRef.current) {
+            const firstCoords = resolvedRef.current.coordsMap.get(cur.selectedVertexIds[0]);
+            if (firstCoords) {
+              const pA = new THREE.Vector3(...firstCoords);
+              const pB = new THREE.Vector3(...pt);
+              const d = pA.distanceTo(pB);
+              if (d > 0.05) {
+                prevMesh.visible = true;
+                prevMesh.position.copy(pA).add(pB).multiplyScalar(0.5);
+                prevMesh.scale.set(1, d, 1);
+                prevMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pB.sub(pA).normalize());
+              }
+            }
+          } else {
+            prevMesh.visible = false;
+          }
+        } else {
+          snapRing.visible = false;
+          prevMesh.visible = false;
+        }
+      } else {
+        snapRing.visible = false;
+        prevMesh.visible = false;
+      }
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (draggingPointId) {
+        draggingPointId = null;
+        try {
+          canvas.releasePointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      if (!isOrbitDragging) return;
+      isOrbitDragging = false;
+      lastInteract = Date.now();
+
+      const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+      if (dist >= 6) return; // Dragged camera -> not a click
+
+      const cur = propsRef.current;
+      const rect = canvas.getBoundingClientRect();
+      ndc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      ndc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+      raycaster.setFromCamera(ndc, camera);
+
+      // 1. Check vertex click
+      if (kitRef.current && (cur.activeTool === 'add_edge' || cur.activeTool === 'add_plane' || cur.activeTool === 'orbit')) {
+        const vHits = raycaster.intersectObjects(kitRef.current.vertexMeshes, false);
+        if (vHits.length > 0) {
+          cur.onSelectVertex?.(vHits[0].object.userData.vertexId);
+          return;
+        }
+      }
+
+      // 2. Check edge click for splitting (midpoint / ratio)
+      if (kitRef.current && cur.activeTool === 'split_edge') {
+        const eHits = raycaster.intersectObjects(kitRef.current.edgeHitboxes, false);
+        if (eHits.length > 0 && resolvedRef.current) {
+          const hit = eHits[0];
+          const { a, b } = hit.object.userData as { a: string; b: string };
+          const cA = resolvedRef.current.coordsMap.get(a);
+          const cB = resolvedRef.current.coordsMap.get(b);
+          if (cA && cB) {
+            const pA = new THREE.Vector3(...cA);
+            const pB = new THREE.Vector3(...cB);
+            const ab = pB.clone().sub(pA);
+            const lenSq = ab.lengthSq() || 1;
+            const rawT = Math.max(0.1, Math.min(0.9, hit.point.clone().sub(pA).dot(ab) / lenSq));
+            // Snap to clean pedagogical fractions: 1/3, 1/2, 2/3
+            const snaps = [1 / 3, 0.5, 2 / 3];
+            let bestT = rawT;
+            for (const s of snaps) {
+              if (Math.abs(rawT - s) < 0.1) bestT = s;
+            }
+            cur.onClickEdge?.(a, b, bestT);
+            return;
+          }
+        }
+      }
+
+      // 3. Place new free point on working plane
+      if (cur.activeTool === 'add_point') {
+        const pt = raycastWorkPlane(e.clientX, e.clientY, !e.shiftKey);
+        if (pt) {
+          cur.onPlacePoint?.(pt);
+        }
+      }
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      camStateRef.current.dist = Math.max(2.6, Math.min(12.5, camStateRef.current.dist + e.deltaY * 0.004));
+      updateCam();
+      lastInteract = Date.now();
+    };
+
+    const onDblClick = () => {
+      camStateRef.current = { yaw: 0.45, pitch: 0.32, dist: 6.8 };
+      updateCam();
+    };
+
+    const onResize = () => {
+      if (!container) return;
+      const w = container.clientWidth || 700;
+      const h = container.clientHeight || 500;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    };
+
+    canvas.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    canvas.addEventListener('dblclick', onDblClick);
+    window.addEventListener('resize', onResize);
+
+    let animId = 0;
+    const clock = new THREE.Clock();
+
+    const animate = () => {
+      animId = requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.08);
+      const t = clock.getElapsedTime();
+      const cur = propsRef.current;
+
+      if (cur.autoRotate && !isOrbitDragging && !draggingPointId && Date.now() - lastInteract > 2500) {
+        camStateRef.current.yaw += dt * 0.22; // Smooth camera orbit (does not distort world coordinates!)
+        updateCam();
+      }
+
+      kitRef.current?.updateZoomScale(camStateRef.current.dist, t);
+      renderer.render(scene, camera);
+    };
+    animate();
+
+    return () => {
+      cancelAnimationFrame(animId);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('wheel', onWheel);
+      canvas.removeEventListener('dblclick', onDblClick);
+      window.removeEventListener('resize', onResize);
+      disposeHierarchy(scene);
+      snapRingGeo.dispose();
+      snapRingMat.dispose();
+      prevGeo.dispose();
+      prevMat.dispose();
+      renderer.dispose();
+    };
+  }, []);
+
+  // 2. Sync working grid orientation/elevation without destroying WebGL
+  useEffect(() => {
+    const grid = gridHelperRef.current;
+    if (!grid) return;
+    if (props.workPlane === 'oxy') {
+      grid.rotation.set(Math.PI / 2, 0, 0);
+      grid.position.set(0, 0, props.workElevation);
+    } else if (props.workPlane === 'oyz') {
+      grid.rotation.set(0, 0, Math.PI / 2);
+      grid.position.set(props.workElevation, 0, 0);
+    } else {
+      grid.rotation.set(0, 0, 0);
+      grid.position.set(0, props.workElevation, 0);
+    }
+  }, [props.workPlane, props.workElevation]);
+
+  // 3. Reset camera cleanly on button click
+  useEffect(() => {
+    if (!props.resetSignal) return;
+    camStateRef.current = { yaw: 0.45, pitch: 0.32, dist: 6.8 };
+    const cam = cameraRef.current;
+    if (cam) {
+      const { yaw, pitch, dist } = camStateRef.current;
+      cam.position.set(
+        dist * Math.sin(yaw) * Math.cos(pitch),
+        dist * Math.sin(pitch),
+        dist * Math.cos(yaw) * Math.cos(pitch)
+      );
+      cam.lookAt(0, 0, 0);
+    }
+  }, [props.resetSignal]);
+
+  // 4. Rebuild ONLY contentGroup when doc, surfaces, or visual toggles change
+  useEffect(() => {
+    const cg = contentGroupRef.current;
+    if (!cg) return;
+
+    while (cg.children.length > 0) {
+      const child = cg.children[0];
+      cg.remove(child);
+      disposeHierarchy(child);
+    }
+    kitRef.current = null;
+    resolvedRef.current = null;
+
+    if (props.doc) {
+      const resolved = resolveGeometryDoc(props.doc);
+      resolvedRef.current = resolved;
+      const kit = buildGeometryVisuals(resolved, {
+        showCoordinates: props.showCoordinates,
+        hiddenLineDepth: props.hiddenLineDepth,
+        selectedVertexIds: props.selectedVertexIds,
+      });
+      kitRef.current = kit;
+      cg.add(kit.group);
+    } else if (props.surfaces) {
+      const s = props.surfaces;
+      const mat1 = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.32,
+        roughness: 0.4,
+        metalness: 0.1,
+        side: THREE.DoubleSide,
+      });
+
+      if (s.surface1Type === 'plane') {
+        const { a, b, c, d } = s.plane1;
+        const mesh1 = new THREE.Mesh(new THREE.PlaneGeometry(5, 5, 16, 16), mat1);
+        const normal = new THREE.Vector3(a, b, c).normalize();
+        mesh1.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+        const dist = -d / (Math.hypot(a, b, c) || 1);
+        mesh1.position.copy(normal.clone().multiplyScalar(dist));
+        cg.add(mesh1);
+      } else if (s.surface1Type === 'sphere') {
+        const mesh1 = new THREE.Mesh(new THREE.SphereGeometry(s.sphere1.r, 48, 48), mat1);
+        mesh1.position.set(s.sphere1.cx, s.sphere1.cy, s.sphere1.cz);
+        cg.add(mesh1);
+      } else if (s.surface1Type === 'cone') {
+        cg.add(new THREE.Mesh(new THREE.ConeGeometry(s.cone1.a * 1.8, 3.6, 48, 1, true), mat1));
+      } else if (s.surface1Type === 'cylinder') {
+        cg.add(new THREE.Mesh(new THREE.CylinderGeometry(s.cylinder1.r, s.cylinder1.r, 4.0, 48, 1, true), mat1));
+      }
+
+      const mat2 = new THREE.MeshStandardMaterial({
+        color: 0xfb923c,
+        transparent: true,
+        opacity: 0.32,
+        roughness: 0.4,
+        metalness: 0.1,
+        side: THREE.DoubleSide,
+      });
+
+      if (s.surface2Type === 'sphere') {
+        const mesh2 = new THREE.Mesh(new THREE.SphereGeometry(s.sphere2.r, 48, 48), mat2);
+        mesh2.position.set(s.sphere2.cx, s.sphere2.cy, s.sphere2.cz);
+        cg.add(mesh2);
+      } else if (s.surface2Type === 'plane') {
+        const { a, b, c, d } = s.plane2;
+        const mesh2 = new THREE.Mesh(new THREE.PlaneGeometry(5, 5, 16, 16), mat2);
+        const normal = new THREE.Vector3(a, b, c).normalize();
+        mesh2.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+        const dist = -d / (Math.hypot(a, b, c) || 1);
+        mesh2.position.copy(normal.clone().multiplyScalar(dist));
+        cg.add(mesh2);
+      }
+
+      const glowMat = new THREE.MeshStandardMaterial({
+        color: 0xef4444,
+        emissive: 0xef4444,
+        emissiveIntensity: 0.85,
+        roughness: 0.2,
+      });
+
+      if (s.resultType === 'circle' && s.resultDetails.radius) {
+        const torusMesh = new THREE.Mesh(new THREE.TorusGeometry(s.resultDetails.radius, 0.04, 16, 64), glowMat);
+        const c = s.resultDetails.center || [0, 0, 0];
+        const dir = s.resultDetails.direction || [0, 1, 0];
+        torusMesh.position.set(c[0], c[1], c[2]);
+        torusMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...dir).normalize());
+        cg.add(torusMesh);
+      } else if (s.resultType === 'line' && s.resultDetails.direction) {
+        const u = new THREE.Vector3(...s.resultDetails.direction).normalize();
+        const p = new THREE.Vector3(...(s.resultDetails.pointOnLine || [0, 0, 0]));
+        const p1 = p.clone().addScaledVector(u, -3.0);
+        const p2 = p.clone().addScaledVector(u, 3.0);
+        cg.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(p1, p2), 20, 0.04, 8, false), glowMat));
+      }
+    }
+  }, [props.doc, props.surfaces, props.showCoordinates, props.hiddenLineDepth, props.selectedVertexIds]);
+
+  return (
+    <div
+      ref={mountRef}
+      data-testid="geometry-stage-canvas"
+      className={`w-full h-full ${
+        props.activeTool === 'orbit' ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
+      }`}
+    />
+  );
+};
