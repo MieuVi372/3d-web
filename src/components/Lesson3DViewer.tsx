@@ -357,6 +357,11 @@ export const Lesson3DViewer: React.FC<Lesson3DViewerProps> = ({
     const ROTATION_SPEED = (15 * Math.PI) / 180; // 15°/sec in rad/s ≈ 0.2618 rad/s
 
     const animate = (now: number) => {
+      if (document.hidden) {
+        lastTime = now;
+        animationFrameId = requestAnimationFrame(animate);
+        return;
+      }
       const delta = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 

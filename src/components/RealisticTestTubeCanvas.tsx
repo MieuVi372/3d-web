@@ -1113,6 +1113,11 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
 
     function tick() {
       if (disposed) return;
+      if (document.hidden) {
+        lastTime = performance.now();
+        frameId = window.setTimeout(tick, 300);
+        return;
+      }
 
       const now = performance.now();
       const dt = Math.min((now - lastTime) / 1000, 0.08);

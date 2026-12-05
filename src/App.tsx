@@ -5,6 +5,7 @@
 
 import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { Navbar, ActiveTab } from './components/Navbar';
+import { Footer } from './components/layout/Footer';
 import { sound } from './utils/soundEffects';
 import { Bot, FlaskConical, Box, BookOpen, ArrowRight } from 'lucide-react';
 
@@ -234,6 +235,8 @@ export default function App() {
           </section>
         )}
       </main>
+
+      <Footer />
     </div>
   );
 }

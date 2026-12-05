@@ -978,3 +978,93 @@ test('AI Parser: Correctly classifies and builds all 4 core solid types (tứ di
   assert.equal(box.geometryDoc.points.length, 8);
   assert.equal(box.geometryDoc.edges.length, 12);
 });
+
+test('Canonical geometryCoords helpers compute midpoints, ratios, and centroids accurately', async () => {
+  const {
+    CANONICAL_SHAPES,
+    midpointCoord,
+    divideRatioCoord,
+    triangleCentroidCoord,
+    tetraCentroidCoord,
+  } = await import('../data/geometryCoords.ts');
+
+  assert.equal(Object.keys(CANONICAL_SHAPES).length, 4);
+  const midAB = midpointCoord(CANONICAL_SHAPES.pyramid.A, CANONICAL_SHAPES.pyramid.B);
+  assert.deepEqual(midAB, [0.5, 0, 0]);
+
+  const ratio = divideRatioCoord([0, 0, 0], [3, 0, 0], 2);
+  assert.deepEqual(ratio, [2, 0, 0]);
+
+  const triG = triangleCentroidCoord([0, 0, 0], [3, 0, 0], [0, 3, 0]);
+  assert.deepEqual(triG, [1, 1, 0]);
+
+  const tetG = tetraCentroidCoord([0, 0, 0], [4, 0, 0], [0, 4, 0], [0, 0, 4]);
+  assert.deepEqual(tetG, [1, 1, 1]);
+});
+
+test('claudeJsonMapper sanitizes tutor phrasing, parses fenced JSON, and builds valid GeometryDoc', async () => {
+  const { extractJsonObject, sanitizeTutorTone, mapClaudeJsonToDocAndTutor } = await import(
+    './claudeJsonMapper.ts'
+  );
+
+  assert.equal(
+    sanitizeTutorTone('Ta có SO cắt AM. Suy ra I là trọng tâm. Do đó SI = 2/3 SO.'),
+    'Em thấy SO cắt AM. Nghĩa là I là trọng tâm. Nên SI = 2/3 SO.'
+  );
+
+  const fenced = '```json\n{"subject":"math","title":"Chóp S.ABC","shapeType":"tetrahedron","geometry":{"points":[{"id":"S","coords":[0,2,0]},{"id":"A","coords":[-1,0,1]},{"id":"B","coords":[1,0,1]},{"id":"C","coords":[0,0,-1]}],"edges":[{"a":"S","b":"A"},{"a":"A","b":"B"}]},"steps":[{"stepNum":1,"title":"Bước 1","explanation":"Ta có S nối A.","whyReason":"Vì đề cho.","calculation":"SA"},{"stepNum":2,"title":"Bước 2","explanation":"Do đó AB nối liền.","whyReason":"Tạo đáy.","calculation":"AB"}],"memoryTips":["Luôn tìm mặt chung trước"]}\n```';
+
+  assert.ok(extractJsonObject(fenced) !== null);
+  const mapped = mapClaudeJsonToDocAndTutor(fenced, 'Cho chóp S.ABC');
+  assert.equal(mapped.geometryDoc.points.length, 4);
+  assert.equal(mapped.geometryDoc.edges.length, 2);
+  assert.equal(mapped.tutorProblem.steps[0].explanation, 'Em thấy S nối A.');
+  assert.equal(mapped.tutorProblem.steps[1].explanation, 'Nên AB nối liền.');
+  assert.deepEqual(mapped.tutorProblem.memoryTips, ['Luôn tìm mặt chung trước']);
+
+  // Malformed input safely falls back to local parser without throwing
+  const fallback = mapClaudeJsonToDocAndTutor('not valid json at all', 'Cho hình chóp S.ABCD');
+  assert.equal(fallback.tutorProblem.modelType, 'pyramid');
+  assert.ok(fallback.geometryDoc.points.length >= 4);
+});
+
+test('/api/claude handler enforces POST and returns 503 fallbackSuggested without API key', async () => {
+  const { default: handler } = await import('../../api/claude.ts');
+
+  const createMockRes = () => {
+    let statusCode = 200;
+    let body: unknown = null;
+    const headers: Record<string, string> = {};
+    const res = {
+      status(code: number) {
+        statusCode = code;
+        return res;
+      },
+      json(payload: unknown) {
+        body = payload;
+      },
+      setHeader(name: string, value: string) {
+        headers[name] = value;
+      },
+      end() {},
+      getStatus: () => statusCode,
+      getBody: () => body,
+    };
+    return res;
+  };
+
+  const resGet = createMockRes();
+  await handler({ method: 'GET' }, resGet);
+  assert.equal(resGet.getStatus(), 405);
+
+  const prevKey = process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  try {
+    const resNoKey = createMockRes();
+    await handler({ method: 'POST', body: { prompt: 'Cho chóp S.ABCD' } }, resNoKey);
+    assert.equal(resNoKey.getStatus(), 503);
+    assert.equal((resNoKey.getBody() as { fallbackSuggested?: boolean }).fallbackSuggested, true);
+  } finally {
+    if (prevKey !== undefined) process.env.ANTHROPIC_API_KEY = prevKey;
+  }
+});

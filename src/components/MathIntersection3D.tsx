@@ -216,6 +216,8 @@ export const MathIntersection3D: React.FC = () => {
   const [workElevation, setWorkElevation] = useState<number>(0);
   const [selectedVertexIds, setSelectedVertexIds] = useState<string[]>([]);
   const [paintColor, setPaintColor] = useState<string>('#EF4444');
+  const [renamingVertexId, setRenamingVertexId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState<string>('');
   const [menelausTri, setMenelausTri] = useState<[string, string, string]>(['A', 'B', 'C']);
   const [alignPlane, setAlignPlane] = useState<{ normal: V3; nonce: number } | null>(null);
 
@@ -489,6 +491,146 @@ export const MathIntersection3D: React.FC = () => {
     },
     [commitDrawDoc, paintColor]
   );
+
+  const handleDeleteTarget = useCallback(
+    (
+      target:
+        | { kind: 'vertex'; id: string }
+        | { kind: 'edge'; a: string; b: string }
+        | { kind: 'face'; vertices: string[] }
+    ) => {
+      if (target.kind === 'vertex') {
+        const removedIds = new Set<string>([target.id]);
+        commitDrawDoc((prev) => {
+          // Cascade removal to derived points that depend on removed vertices
+          let changed = true;
+          while (changed) {
+            changed = false;
+            for (const pt of prev.points) {
+              if (removedIds.has(pt.id)) continue;
+              const d = pt.def;
+              const depends =
+                (d.k === 'mid' && (removedIds.has(d.a) || removedIds.has(d.b))) ||
+                (d.k === 'ratio' && (removedIds.has(d.a) || removedIds.has(d.b))) ||
+                (d.k === 'centroid' && d.of.some((id) => removedIds.has(id))) ||
+                (d.k === 'perpFoot' && (removedIds.has(d.p) || removedIds.has(d.a) || removedIds.has(d.b))) ||
+                (d.k === 'linePlane' && (removedIds.has(d.a) || removedIds.has(d.b)));
+              if (depends) {
+                removedIds.add(pt.id);
+                changed = true;
+              }
+            }
+          }
+          return {
+            ...prev,
+            points: prev.points.filter((pt) => !removedIds.has(pt.id)),
+            edges: prev.edges.filter((e) => !removedIds.has(e.a) && !removedIds.has(e.b)),
+            planes: prev.planes.filter((pl) =>
+              'through' in pl ? !pl.through.some((id) => removedIds.has(id)) : true
+            ),
+            filledFaces: (prev.filledFaces ?? []).filter((f) => !f.vertices.some((id) => removedIds.has(id))),
+            rightAngles: (prev.rightAngles ?? []).filter(
+              (r) => !removedIds.has(r.vertex) && !removedIds.has(r.a) && !removedIds.has(r.b)
+            ),
+            highlightLines: (prev.highlightLines ?? []).filter(
+              ([a, b]) => !removedIds.has(a) && !removedIds.has(b)
+            ),
+          };
+        });
+        setSelectedVertexIds((sel) => sel.filter((id) => id !== target.id));
+        sound.playClick();
+        setDrawNotice(`Đã xóa đỉnh ${target.id} và các đối tượng liên quan.`);
+        return;
+      }
+
+      if (target.kind === 'edge') {
+        commitDrawDoc((prev) => ({
+          ...prev,
+          edges: prev.edges.filter(
+            (e) => !((e.a === target.a && e.b === target.b) || (e.a === target.b && e.b === target.a))
+          ),
+        }));
+        sound.playClick();
+        setDrawNotice(`Đã xóa cạnh ${target.a}${target.b}.`);
+        return;
+      }
+
+      const sortedKey = [...target.vertices].sort().join('-');
+      commitDrawDoc((prev) => ({
+        ...prev,
+        filledFaces: (prev.filledFaces ?? []).filter((f) => [...f.vertices].sort().join('-') !== sortedKey),
+      }));
+      sound.playClick();
+      setDrawNotice(`Đã bỏ tô mặt (${target.vertices.join('')}).`);
+    },
+    [commitDrawDoc]
+  );
+
+  const handleStartRenameVertex = useCallback(
+    (id: string) => {
+      if (subMode !== 'draw' && subMode !== 'menelaus') return;
+      const pt = drawDoc.points.find((p) => p.id === id);
+      setRenamingVertexId(id);
+      setRenameDraft(pt?.label || id);
+      sound.playClick();
+    },
+    [drawDoc.points, subMode]
+  );
+
+  const handleConfirmRenameVertex = useCallback(() => {
+    if (!renamingVertexId) return;
+    const oldId = renamingVertexId;
+    const trimmed = renameDraft.trim().slice(0, 8);
+    setRenamingVertexId(null);
+    if (!trimmed) return;
+
+    const collision = drawDoc.points.some((p) => p.id !== oldId && p.id === trimmed);
+    const nextId = collision ? oldId : trimmed;
+    const swap = (v: string) => (v === oldId ? nextId : v);
+
+    commitDrawDoc((prev) => ({
+      ...prev,
+      points: prev.points.map((pt) => {
+        const d = pt.def;
+        const nextDef =
+          d.k === 'mid'
+            ? { ...d, a: swap(d.a), b: swap(d.b) }
+            : d.k === 'ratio'
+              ? { ...d, a: swap(d.a), b: swap(d.b) }
+              : d.k === 'centroid'
+                ? { ...d, of: d.of.map(swap) }
+                : d.k === 'perpFoot'
+                  ? { ...d, p: swap(d.p), a: swap(d.a), b: swap(d.b) }
+                  : d.k === 'linePlane'
+                    ? { ...d, a: swap(d.a), b: swap(d.b) }
+                    : d;
+        return pt.id === oldId
+          ? { ...pt, id: nextId, label: trimmed, def: nextDef }
+          : { ...pt, def: nextDef };
+      }),
+      edges: prev.edges.map((e) => ({ ...e, a: swap(e.a), b: swap(e.b) })),
+      planes: prev.planes.map((pl) =>
+        'through' in pl ? { ...pl, through: pl.through.map(swap) as [string, string, string] } : pl
+      ),
+      filledFaces: prev.filledFaces?.map((f) => ({ ...f, vertices: f.vertices.map(swap) })),
+      rightAngles: prev.rightAngles?.map((r) => ({
+        vertex: swap(r.vertex),
+        a: swap(r.a),
+        b: swap(r.b),
+      })),
+      highlightLines: prev.highlightLines?.map(([a, b]) => [swap(a), swap(b)] as [string, string]),
+      arrows: prev.arrows?.map((ar) =>
+        typeof ar.from === 'string' ? { ...ar, from: swap(ar.from) } : ar
+      ),
+    }));
+
+    if (nextId !== oldId) {
+      setSelectedVertexIds((sel) => sel.map(swap));
+      setMenelausTri((tri) => tri.map(swap) as [string, string, string]);
+    }
+    sound.playSuccess();
+    setDrawNotice(`Đã đổi tên đỉnh ${oldId} → ${trimmed}.`);
+  }, [commitDrawDoc, drawDoc.points, renameDraft, renamingVertexId]);
 
   const handleToggleExtendEdge = useCallback(
     (a: string, b: string) => {
@@ -1256,6 +1398,7 @@ export const MathIntersection3D: React.FC = () => {
               { id: 'add_edge' as const, label: 'Cạnh', icon: <Plus className="w-3 h-3" /> },
               { id: 'add_plane' as const, label: 'Mặt', icon: <Layers className="w-3 h-3" /> },
               { id: 'move_point' as const, label: 'Di chuyển', icon: <Move className="w-3 h-3" /> },
+              { id: 'delete' as const, label: 'Xóa', icon: <Trash2 className="w-3 h-3" /> },
               { id: 'smart' as const, label: 'Tự do', icon: <MousePointer className="w-3 h-3" /> },
               { id: 'freehand' as const, label: 'Vẽ nét', icon: <PenTool className="w-3 h-3" /> },
               { id: 'paint' as const, label: 'Tô màu', icon: <Palette className="w-3 h-3" /> },
@@ -1815,6 +1958,8 @@ export const MathIntersection3D: React.FC = () => {
               onSelectVertex={handleSelectVertex}
               onClickEdge={handleClickEdge}
               onPaintTarget={handlePaintTarget}
+              onDeleteTarget={handleDeleteTarget}
+              onRenameVertex={handleStartRenameVertex}
               onToggleExtendEdge={handleToggleExtendEdge}
               onSelectFaceForMenelaus={(tri) => {
                 setMenelausTri(tri);
@@ -1837,6 +1982,42 @@ export const MathIntersection3D: React.FC = () => {
                 {hoverInfo || viewportBadge.sub}
               </span>
             </div>
+
+            {/* Inline Vertex Rename Overlay (double-click any vertex) */}
+            {renamingVertexId && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleConfirmRenameVertex();
+                }}
+                className="absolute top-3 right-3 z-20 flex items-center gap-1.5 bg-white/95 border border-orange-400 rounded-xl px-2.5 py-1.5 shadow-md"
+              >
+                <span className="text-[11px] font-bold text-slate-700">Đổi tên {renamingVertexId} →</span>
+                <input
+                  autoFocus
+                  value={renameDraft}
+                  onChange={(e) => setRenameDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setRenamingVertexId(null);
+                  }}
+                  maxLength={8}
+                  className="w-16 px-2 py-0.5 rounded-lg border border-slate-300 text-xs font-mono font-bold text-slate-900 bg-white focus:outline-none focus:border-orange-500"
+                />
+                <button
+                  type="submit"
+                  className="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-orange-500 text-white hover:bg-orange-600"
+                >
+                  Lưu
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRenamingVertexId(null)}
+                  className="px-1.5 py-0.5 rounded-lg text-[11px] font-semibold bg-slate-200 text-slate-700 hover:bg-slate-300"
+                >
+                  Hủy
+                </button>
+              </form>
+            )}
 
             {/* Bottom-left Compact Legend */}
             <div className="hidden sm:flex absolute bottom-3 left-3 items-center gap-3 bg-white/90 px-3 py-1 rounded-xl border border-slate-200 text-[11px] font-semibold text-slate-800 pointer-events-none">

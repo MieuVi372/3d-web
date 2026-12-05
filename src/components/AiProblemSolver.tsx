@@ -13,6 +13,7 @@ import {
   SAMPLE_TUTOR_PROBLEMS,
   TutorProblem,
 } from '../utils/tutorData';
+import { analyzeProblemWithFallback } from '../services/aiService';
 import {
   Bot,
   Sparkles,
@@ -97,44 +98,35 @@ export const AiProblemSolver: React.FC<AiProblemSolverProps> = ({ onGoToFullLess
   const [uploadedImgName, setUploadedImgName] = useState<string | null>(null);
   const [solverNotice, setSolverNotice] = useState<string | null>(null);
 
-  // Step 1 -> Step 2: Trigger AI Analysis with 10s Timeout Guard
-  const handleAnalyzeProblem = () => {
+  // Step 1 -> Step 2: Trigger AI Analysis via unified aiService (with 10s AbortController timeout & fallback)
+  const handleAnalyzeProblem = async () => {
     if (!inputText.trim()) return;
     sound.playWhoosh();
     setSolverNotice(null);
     setIsLoading(true);
     setLoadingStep('🔍 Đang đọc hiểu câu chữ & cấu trúc đề bài tiếng Việt...');
 
-    let settled = false;
-    const timeoutGuard = window.setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        setIsLoading(false);
-        setSolverNotice('🤖 AI đang bận một chút (>10s) — mình mở nhanh bản tóm tắt chuẩn từ dữ liệu cục bộ để bạn học tiếp nhé!');
-        const parsed = parseToTutorProblem(inputText);
-        setTutorProblem(parsed);
-        setSolverPage('confirm');
+    const msgTimer = window.setTimeout(() => {
+      setLoadingStep('🧠 Nhận diện dạng toán & chuẩn bị mô hình 3D trực quan...');
+    }, 550);
+
+    try {
+      const response = await analyzeProblemWithFallback(inputText, { useRemoteApi: false });
+      window.clearTimeout(msgTimer);
+      setTutorProblem(response.problem);
+      if (response.fallbackTriggered && response.notice) {
+        setSolverNotice(response.notice);
       }
-    }, 10000);
-
-    setTimeout(() => {
-      if (!settled) setLoadingStep('🧠 Nhận diện dạng toán không gian / đại số & trích xuất giả thiết...');
-    }, 650);
-
-    setTimeout(() => {
-      if (!settled) setLoadingStep('✨ Hoàn thành đọc hiểu! Đang tạo bản tóm tắt xác nhận...');
-    }, 1300);
-
-    setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      window.clearTimeout(timeoutGuard);
-      const parsed = parseToTutorProblem(inputText);
-      setTutorProblem(parsed);
       setIsLoading(false);
-      setSolverPage('confirm'); // Move to Page 2
+      setSolverPage('confirm');
       sound.playSuccess();
-    }, 1800);
+    } catch {
+      window.clearTimeout(msgTimer);
+      setTutorProblem(parseToTutorProblem(inputText));
+      setSolverNotice('🤖 AI đang bận một chút, mình chuyển sang lời giải trực quan cục bộ nhé!');
+      setIsLoading(false);
+      setSolverPage('confirm');
+    }
   };
 
   // Step 2 -> Step 3: Student Confirms AI understood correctly
@@ -1082,6 +1074,20 @@ export const AiProblemSolver: React.FC<AiProblemSolverProps> = ({ onGoToFullLess
                   <p className="font-mono text-emerald-300 font-bold">{tutorProblem.conclusion}</p>
                 </div>
               </div>
+
+              {/* Mẹo Nhớ 2-4 Dòng */}
+              {(tutorProblem.memoryTips?.length ?? 0) > 0 && (
+                <div className="p-4 rounded-2xl bg-amber-950/30 border border-amber-500/30 text-xs text-amber-100 space-y-1.5">
+                  <div className="font-bold text-amber-300 flex items-center gap-1.5">
+                    <span>💡 MẸO NHỚ NHANH</span>
+                  </div>
+                  {tutorProblem.memoryTips!.map((tip, tIdx) => (
+                    <p key={tIdx} className="leading-relaxed text-slate-200">
+                      {tip}
+                    </p>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 

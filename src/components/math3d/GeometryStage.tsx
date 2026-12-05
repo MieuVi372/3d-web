@@ -18,6 +18,7 @@ export type DrawTool =
   | 'perp_bisector'
   | 'drop_perp'
   | 'menelaus'
+  | 'delete'
   | 'move_point';
 
 export type WorkPlaneKind = 'oxz' | 'oxy' | 'oyz';
@@ -60,6 +61,8 @@ export interface GeometryStageProps {
   onSelectVertex?: (id: string) => void;
   onClickEdge?: (a: string, b: string, ratioT: number) => void;
   onPaintTarget?: (target: { kind: 'vertex'; id: string } | { kind: 'edge'; a: string; b: string } | { kind: 'face'; vertices: string[] }) => void;
+  onDeleteTarget?: (target: { kind: 'vertex'; id: string } | { kind: 'edge'; a: string; b: string } | { kind: 'face'; vertices: string[] }) => void;
+  onRenameVertex?: (id: string) => void;
   onToggleExtendEdge?: (a: string, b: string) => void;
   onSelectFaceForMenelaus?: (vertices: [string, string, string]) => void;
   onBuildPerpBisector?: (a: string, b: string, workPlane: WorkPlaneKind) => void;
@@ -488,22 +491,23 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
       ndc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
       raycaster.setFromCamera(ndc, camera);
 
-      // 0. Paint tool: paint vertex, edge, or 3D face
-      if (kitRef.current && cur.activeTool === 'paint') {
+      // 0. Paint or Delete tool: target vertex, edge, or 3D face
+      if (kitRef.current && (cur.activeTool === 'paint' || cur.activeTool === 'delete')) {
+        const dispatch = cur.activeTool === 'paint' ? cur.onPaintTarget : cur.onDeleteTarget;
         const vHits = raycaster.intersectObjects(kitRef.current.vertexMeshes, false);
         if (vHits.length > 0) {
-          cur.onPaintTarget?.({ kind: 'vertex', id: vHits[0].object.userData.vertexId });
+          dispatch?.({ kind: 'vertex', id: vHits[0].object.userData.vertexId });
           return;
         }
         const eHits = raycaster.intersectObjects(kitRef.current.edgeHitboxes, false);
         if (eHits.length > 0) {
           const { a, b } = eHits[0].object.userData as { a: string; b: string };
-          cur.onPaintTarget?.({ kind: 'edge', a, b });
+          dispatch?.({ kind: 'edge', a, b });
           return;
         }
         const fHits = raycaster.intersectObjects(kitRef.current.faceMeshes, false);
         if (fHits.length > 0 && fHits[0].object.userData.vertices?.length >= 3) {
-          cur.onPaintTarget?.({ kind: 'face', vertices: fHits[0].object.userData.vertices });
+          dispatch?.({ kind: 'face', vertices: fHits[0].object.userData.vertices });
           return;
         }
         return;
@@ -613,7 +617,18 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
       dist: 6.8,
     };
 
-    const onDblClick = () => {
+    const onDblClick = (e: MouseEvent) => {
+      if (kitRef.current && propsRef.current.onRenameVertex) {
+        const rect = canvas.getBoundingClientRect();
+        ndc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+        ndc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+        raycaster.setFromCamera(ndc, camera);
+        const vHits = raycaster.intersectObjects(kitRef.current.vertexMeshes, false);
+        if (vHits.length > 0) {
+          propsRef.current.onRenameVertex(vHits[0].object.userData.vertexId);
+          return;
+        }
+      }
       lerpReset = {
         active: true,
         elapsed: 0,
@@ -644,6 +659,10 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
 
     const animate = () => {
       animId = requestAnimationFrame(animate);
+      if (document.hidden) {
+        clock.getDelta();
+        return;
+      }
       const dt = Math.min(clock.getDelta(), 0.08);
       const t = clock.getElapsedTime();
       const cur = propsRef.current;

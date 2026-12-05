@@ -24,6 +24,7 @@ export interface TutorProblem {
     calculation: string;
   }[];
   conclusion: string;
+  memoryTips?: string[];
   simplerExplanation: {
     analogy: string;
     description: string;
@@ -97,22 +98,27 @@ export const SAMPLE_TUTOR_PROBLEMS: {
           stepNum: 3,
           title: 'Điểm chung thứ hai: Giao điểm I của AM và SO',
           explanation:
-            'Bây giờ bạn nhìn vào tam giác (SAC). Cả hai đường thẳng AM và SO đều cùng nằm trong mặt phẳng (SAC) và không song song với nhau, do đó chúng cắt nhau tại điểm I.',
+            'Em nhìn vào tam giác (SAC) sẽ thấy cả hai đường AM và SO đều nằm chung trong mặt phẳng (SAC) và không song song, nghĩa là chúng chắc chắn cắt nhau tại một điểm I.',
           whyReason:
-            'TẠI SAO: Điểm I thuộc AM (mà AM nằm trong (ABM)) nên I thuộc (ABM). Điểm I thuộc SO (mà SO nằm trong (SBD)) nên I thuộc (SBD). Như vậy I chính là điểm chung thứ hai mà ta đang tìm kiếm!',
+            'TẠI SAO: Điểm I nằm trên AM nên thuộc (ABM), đồng thời I nằm trên SO nên thuộc (SBD). Nghĩa là I chính là điểm chung thứ hai mà mình cần tìm!',
           calculation: 'Trong mp (SAC): Gọi I = AM ∩ SO ⟹ I ∈ (ABM) và I ∈ (SBD).',
         },
         {
           stepNum: 4,
           title: 'Kết luận giao tuyến BI',
           explanation:
-            'Hai mặt phẳng (ABM) và (SBD) có hai điểm chung phân biệt là B và I. Vậy đường thẳng nối B và I (đoạn BI hiển thị màu vàng phát sáng trên mô hình) chính là giao tuyến cần tìm!',
+            'Mình cần nối 2 điểm chung B và I vừa tìm được. Đoạn BI phát sáng trên hình 3D chính là giao tuyến của hai mặt phẳng!',
           whyReason:
-            'TẠI SAO: Qua hai điểm phân biệt trong không gian chỉ có duy nhất một đường thẳng. Mọi điểm chung của hai mặt phẳng đều phải nằm trên đường thẳng này.',
-          calculation: '(ABM) ∩ (SBD) = BI (trong đó I = AM ∩ SO, O = AC ∩ BD).',
+            'TẠI SAO: Qua hai điểm phân biệt chỉ có duy nhất một đường thẳng, nghĩa là đường nối B và I gom hết mọi điểm chung của 2 mặt phẳng.',
+          calculation: '(ABM) ∩ (SBD) = BI (với I = AM ∩ SO, O = AC ∩ BD).',
         },
       ],
-      conclusion: 'GIAO TUYẾN CẦN TÌM: Đường thẳng BI (với I = AM ∩ SO, O = AC ∩ BD).',
+      conclusion: '🎯 Kết luận: Giao tuyến là đường thẳng BI (với I = AM ∩ SO, O = AC ∩ BD).',
+      memoryTips: [
+        '1. Muốn tìm giao tuyến của 2 mặt phẳng → chỉ cần tìm đúng 2 điểm chung rồi nối lại.',
+        '2. Điểm chung thứ nhất thường lộ sẵn ngay trong tên 2 mặt phẳng (chữ cái giống nhau).',
+        '3. Muốn cho 2 đường cắt nhau để tìm điểm chung thứ hai → kiểm tra xem chúng có nằm chung một mặt phẳng không nhé!',
+      ],
       simplerExplanation: {
         analogy: 'Lưỡi dao cắt bức tường chéo',
         description:
@@ -141,7 +147,7 @@ export const SAMPLE_TUTOR_PROBLEMS: {
         {
           question: 'Điểm I nằm ở vị trí nào chính xác trên đoạn SO?',
           answer:
-            'Trong tam giác SAC, SO là đường trung tuyến (vì O là trung điểm AC), AM cũng là đường trung tuyến (vì M là trung điểm SC). Hai đường trung tuyến cắt nhau tại I, nên điểm I chính là TRỌNG TÂM của tam giác SAC! Do đó SI = 2/3 SO và AI = 2/3 AM.',
+            'Trong tam giác SAC, SO là đường trung tuyến (vì O là trung điểm AC), AM cũng là đường trung tuyến (vì M là trung điểm SC). Hai đường trung tuyến cắt nhau tại I, nghĩa là điểm I chính là TRỌNG TÂM của tam giác SAC (nên SI = 2/3 SO và AI = 2/3 AM).',
         },
         {
           question: 'Nếu điểm M không phải là trung điểm mà SM/SC = 1/3 thì sao?',
@@ -179,14 +185,14 @@ export const SAMPLE_TUTOR_PROBLEMS: {
       ],
       findTarget: 'Viết phương trình dao động x(t), tính chu kỳ T, tần số f và vận tốc cực đại v_max',
       tutorIntro:
-        'Sóng và dao động giống như khi bạn ném hòn đá xuống mặt hồ nước phẳng hay đẩy nhẹ chiếc xích đu — mọi thứ lặp đi lặp lại đều đặn qua điểm chính giữa. Cùng xem quả cầu lò xo nhún trên mô hình 3D nhé!',
+        'Em thấy đấy, dao động giống như khi mình đẩy nhẹ chiếc xích đu — mọi thứ lặp đi lặp lại đều đặn qua điểm chính giữa. Cùng xem quả cầu lò xo nhún trên mô hình 3D nhé!',
       latexFormula: 'x(t) = 5\cos(2\pi t + \frac{\pi}{3})\text{ (cm)}',
       steps: [
         {
           stepNum: 1,
           title: 'Tính chu kỳ T và tần số dao động f',
           explanation:
-            'Chu kỳ T là thời gian quả cầu thực hiện trọn vẹn một lần nhún lên xuống. Tần số f là số lần nhún trong mỗi 1 giây.',
+            'Mình cần tìm chu kỳ T (thời gian quả cầu nhún lên xuống hết 1 vòng) và tần số f (số lần nhún trong mỗi 1 giây).',
           whyReason:
             'TẠI SAO: Tần số góc ω = 2π rad/s nghĩa là mỗi giây pha quay được đúng 2π radian (1 vòng tròn), nên chu kỳ T = 2π / ω.',
           calculation: 'T = 2π / ω = 2π / (2π) = 1.0 giây | f = 1 / T = 1.0 Hz.',
@@ -195,7 +201,7 @@ export const SAMPLE_TUTOR_PROBLEMS: {
           stepNum: 2,
           title: 'Thiết lập phương trình dao động x(t)',
           explanation:
-            'Phương trình chuẩn có dạng: x(t) = A · cos(ωt + φ). Ta thay các số liệu đề bài đã cho sẵn vào công thức.',
+            'Phương trình chuẩn có dạng: x(t) = A · cos(ωt + φ). Mình chỉ cần thay các số liệu đề bài đã cho sẵn vào đúng vị trí.',
           whyReason:
             'TẠI SAO: Hàm cosin giữ cho li độ x luôn dao động êm ái trong khoảng [-A, +A] mà không bao giờ văng ra ngoài.',
           calculation: 'x(t) = 5 · cos(2πt + π/3) (cm) với t tính bằng giây.',
@@ -204,9 +210,9 @@ export const SAMPLE_TUTOR_PROBLEMS: {
           stepNum: 3,
           title: 'Tính vận tốc cực đại khi qua Vị Trí Cân Bằng',
           explanation:
-            'Khi quả cầu đi qua chính giữa (vị trí cân bằng x = 0), lò xo không bị dãn cũng không bị nén, thế năng bằng 0 nên toàn bộ năng lượng biến thành động năng cực đại.',
+            'Khi quả cầu đi qua chính giữa (vị trí cân bằng x = 0), lò xo không bị dãn hay nén nữa nên toàn bộ năng lượng chuyển thành tốc độ chạy nhanh nhất.',
           whyReason:
-            'TẠI SAO: Đạo hàm vận tốc v(t) = x\'(t) = -ωA·sin(ωt + φ), giá trị độ lớn lớn nhất đạt được khi sin = ±1.',
+            'TẠI SAO: Đạo hàm vận tốc v(t) = x\'(t) = -ωA·sin(ωt + φ), độ lớn đạt cực đại đúng lúc |sin| = 1.',
           calculation: 'v_max = ω · A = 2π × 5 = 10π ≈ 31.42 cm/s (0.314 m/s).',
         },
       ],
@@ -214,8 +220,12 @@ export const SAMPLE_TUTOR_PROBLEMS: {
       simplerExplanation: {
         analogy: 'Đứa trẻ ngồi xích đu',
         description:
-          'Bạn hãy tưởng tượng quả cầu lò xo như một đứa trẻ chơi xích đu: Khi ở điểm cao nhất hoặc thấp nhất (biên A = 5cm), xích đu dừng lại trong tích tắc (vận tốc bằng 0). Khi vút qua điểm chính giữa ở mặt đất (vị trí cân bằng), xích đu bay nhanh nhất với vận tốc cực đại 31.4 cm/s!',
+          'Giống như một đứa trẻ chơi xích đu: Khi ở điểm cao nhất hoặc thấp nhất (biên A = 5cm), xích đu khựng lại trong tích tắc (vận tốc bằng 0). Khi vút qua điểm chính giữa sát mặt đất (vị trí cân bằng), xích đu bay nhanh nhất với vận tốc cực đại 31.4 cm/s!',
       },
+      memoryTips: [
+        '• Giữa êm — Biên dừng: qua chính giữa vận tốc lớn nhất (ωA), ra 2 biên vận tốc bằng 0.',
+        '• Chu kỳ là 1 nhịp tròn (giây), tần số là số nhịp trong 1 giây: T và f luôn nghịch đảo nhau.',
+      ],
       commonMistakes: [
         'Quên đổi đơn vị giữa cm và m khi tính động năng, thế năng hoặc lực kéo về.',
         'Nhầm lẫn giữa chu kỳ T (tính bằng giây) và tần số f (tính bằng Hz).',
@@ -264,34 +274,34 @@ export const SAMPLE_TUTOR_PROBLEMS: {
       ],
       findTarget: 'Tìm tọa độ đỉnh I, phương trình trục đối xứng, lập bảng biến thiên và vẽ đồ thị 3D',
       tutorIntro:
-        'Chào bạn! Đồ thị parabol là một đường cong đối xứng tuyệt đẹp trong tự nhiên. Bạn có thể thấy hình bóng của nó ở cổng vòm, đường dây cáp cầu treo và cả quỹ đạo bay của tia nước. Cùng mình khảo sát nhé!',
+        'Em thấy đấy, đồ thị parabol xuất hiện khắp nơi quanh mình — từ cổng vòm, dây cáp cầu treo đến tia nước phun lên. Cùng mình khám phá mô hình 3D của nó nhé!',
       latexFormula: 'y = 2x^2   (\text{Đỉnh } I(0, 0), \text{ Trục } x = 0)',
       steps: [
         {
           stepNum: 1,
           title: 'Xác định hệ số a và bề lõm của Parabol',
           explanation:
-            'Ở đây hệ số a = 2 > 0. Vì a dương nên hai cánh parabol sẽ ngửa lên trên (bề lõm hướng lên trên), điểm thấp nhất chính là đỉnh I.',
+            'Ở đây hệ số a = 2 > 0. Nghĩa là hai cánh parabol sẽ ngửa lên trên (bề lõm hướng lên), còn đáy thấp nhất chính là đỉnh I.',
           whyReason:
-            'TẠI SAO: Khi x càng lớn (dù âm hay dương), x² luôn dương và nhân với số dương 2 làm cho y luôn lớn hơn hoặc bằng 0.',
+            'TẠI SAO: Khi bình phương x², kết quả luôn không âm; nhân thêm số dương 2 làm cho y luôn từ 0 trở lên.',
           calculation: 'a = 2 > 0 ⟹ Bề lõm quay lên trên, y ≥ 0 với mọi x.',
         },
         {
           stepNum: 2,
           title: 'Tọa độ đỉnh I và trục đối xứng',
           explanation:
-            'Đỉnh của parabol y = ax² luôn nằm tại gốc tọa độ O(0, 0). Đường thẳng thẳng đứng x = 0 (trục tung Oy) là trục đối xứng.',
+            'Đỉnh của parabol dạng y = ax² luôn nằm ngay tại gốc tọa độ O(0, 0). Đường thẳng đứng x = 0 (trục Oy) là trục đối xứng.',
           whyReason:
-            'TẠI SAO: Với hai giá trị x đối nhau như x = 1 và x = -1, giá trị y đều bằng 2, chứng tỏ đồ thị nhận trục tung làm gương soi đối xứng.',
+            'TẠI SAO: Với hai giá trị x đối nhau như x = 1 và x = -1, giá trị y đều bằng 2 — nghĩa là trục tung giống như chiếc gương soi đôi.',
           calculation: 'Tọa độ đỉnh: I(0, 0) | Trục đối xứng: x = 0 (trục Oy).',
         },
         {
           stepNum: 3,
           title: 'Lập bảng điểm đặc biệt để vẽ đồ thị chính xác',
           explanation:
-            'Ta chọn các giá trị x đối xứng qua tâm: x = -2, -1, 0, 1, 2 rồi tính giá trị y tương ứng.',
+            'Mình cần chọn các giá trị x đối xứng qua tâm: x = -2, -1, 0, 1, 2 rồi tính giá trị y tương ứng.',
           whyReason:
-            'TẠI SAO: Chọn các điểm đối xứng giúp ta uốn nét vẽ hai bên đều đặn, không bị lệch tay.',
+            'TẠI SAO: Chọn các điểm đối xứng giúp em uốn nét vẽ hai bên đều đặn, không bị lệch tay.',
           calculation: '(-2; 8), (-1; 2), (0; 0), (1; 2), (2; 8).',
         },
       ],
@@ -299,8 +309,12 @@ export const SAMPLE_TUTOR_PROBLEMS: {
       simplerExplanation: {
         analogy: 'Chiếc bát ăn cơm đặt trên bàn',
         description:
-          'Bạn hãy tưởng tượng parabol như một chiếc bát ăn cơm úp ngửa đặt trên bàn: Đáy bát chạm bàn tại gốc tọa độ (0, 0) là điểm thấp nhất. Thành bát uốn cong đều đặn vút lên hai bên, càng lên cao càng mở rộng.',
+          'Giống như một chiếc bát đặt ngửa trên bàn: Đáy bát chạm bàn tại gốc tọa độ (0, 0) là điểm thấp nhất. Thành bát uốn cong đều đặn vút lên hai bên, càng lên cao càng mở rộng.',
       },
+      memoryTips: [
+        '• Dương cười — Âm mếu: hệ số a > 0 thì bề lõm hướng lên (miệng cười), a < 0 thì úp xuống.',
+        '• Luôn lấy 5 điểm đối xứng qua trục để nét cong parabol hai bên cân đối.',
+      ],
       commonMistakes: [
         'Vẽ đỉnh parabol nhọn hoắt như chữ V (đỉnh parabol phải uốn cong tròn mượt tại điểm I).',
         'Nhầm lẫn chiều quay của bề lõm: a > 0 bề lõm quay lên, a < 0 bề lõm úp xuống.',
@@ -342,25 +356,25 @@ export const SAMPLE_TUTOR_PROBLEMS: {
       ],
       findTarget: 'Tính cường độ dòng điện I chạy trong mạch và công suất tỏa nhiệt P trên điện trở R',
       tutorIntro:
-        'Chào bạn! Định luật Ôm là quy luật cốt lõi nhất của điện học: Hiệu điện thế U đóng vai trò lực đẩy, điện trở R đóng vai trò lực cản, và dòng điện I là lượng electron chảy qua mạch. Cùng mình tính toán nhé!',
+        'Em thấy mạch điện thật ra rất gần gũi: hiệu điện thế U là lực đẩy, điện trở R là lực cản, còn dòng điện I là dòng hạt electron chạy qua mạch. Cùng mình tính từng bước nhé!',
       latexFormula: 'I = \frac{U}{R} = \frac{24}{6} = 4\text{ A},   P = U \cdot I = 96\text{ W}',
       steps: [
         {
           stepNum: 1,
           title: 'Áp dụng định luật Ôm tính cường độ dòng điện I',
           explanation:
-            'Cường độ dòng điện I chạy qua vật dẫn tỉ lệ thuận với hiệu điện thế U giữa hai đầu vật dẫn và tỉ lệ nghịch với điện trở R của nó.',
+            'Mình cần tính dòng điện I chạy qua vật dẫn bằng cách lấy hiệu điện thế U chia cho điện trở R.',
           whyReason:
-            'TẠI SAO: Điện áp càng cao thì electron bị đẩy càng mạnh; điện trở càng lớn thì cản trở càng nhiều.',
+            'TẠI SAO: Điện áp đẩy càng mạnh thì dòng chảy càng lớn; ngược lại điện trở cản càng nhiều thì dòng chảy càng nhỏ.',
           calculation: 'I = U / R = 24 / 6 = 4.0 Ampe (A).',
         },
         {
           stepNum: 2,
           title: 'Tính công suất tỏa nhiệt Joule-Lenz',
           explanation:
-            'Toàn bộ điện năng tiêu thụ trên điện trở chuyển hóa thành nhiệt năng. Công suất P đo lượng nhiệt tỏa ra trong mỗi 1 giây.',
+            'Điện năng đi qua điện trở R bị giữ lại và biến thành hơi nóng; công suất P cho biết mỗi giây mạch tỏa ra bao nhiêu năng lượng.',
           whyReason:
-            'TẠI SAO: Công suất là tích của điện áp và cường độ dòng điện: P = U · I = I² · R.',
+            'TẠI SAO: Công suất là tích của lực đẩy điện áp và lưu lượng dòng điện: P = U · I = I² · R.',
           calculation: 'P = U × I = 24 × 4 = 96 Watt (W).',
         },
       ],
@@ -368,8 +382,12 @@ export const SAMPLE_TUTOR_PROBLEMS: {
       simplerExplanation: {
         analogy: 'Dòng nước chảy qua ống bị bóp hẹp',
         description:
-          'Bạn hãy tưởng tượng dòng điện như nước chảy trong đường ống: Điện áp U = 24V là lực máy bơm đẩy nước. Điện trở R = 6Ω là đoạn ống bị bóp hẹp. Áp lực bơm mạnh 24V ép nước phun qua đoạn hẹp với lưu lượng 4 lít/giây (4A) và làm nóng ống với công suất 96W!',
+          'Giống như nước chảy trong đường ống: Điện áp U = 24V là máy bơm đẩy nước, còn điện trở R = 6Ω là khúc ống bị bóp hẹp. Máy bơm 24V ép nước chảy qua khúc hẹp với lưu lượng 4 lít/giây (4A) và làm nóng ống với công suất 96W!',
       },
+      memoryTips: [
+        '• Mẹo tam giác Ôm: che chữ muốn tìm trong U = I · R (muốn tìm I lấy U chia R).',
+        '• Nhớ đơn vị chuẩn: U là Vôn (V), R là Ôm (Ω), I là Ampe (A), P là Oát (W).',
+      ],
       commonMistakes: [
         'Nhầm lẫn giữa công suất P (Watt) và điện năng tiêu thụ A (Joule, phải nhân thêm thời gian t giây).',
         'Quên đổi đơn vị nếu đề bài cho kΩ hoặc mA (phải quy về Ω và A chuẩn).',
@@ -411,43 +429,47 @@ export const SAMPLE_TUTOR_PROBLEMS: {
       ],
       findTarget: 'Lập phương trình hóa học cân bằng, tính tỉ lệ thể tích khí và mô hình hóa góc liên kết phân tử H₂O',
       tutorIntro:
-        'Chào bạn! Phản ứng cháy giữa Hydro và Oxy sinh ra nước là một trong những phản ứng tỏa nhiệt mãnh liệt nhất, được dùng làm nhiên liệu phóng tàu vũ trụ. Cùng mình khảo sát cấu tạo phân tử nước nhé!',
+        'Em thấy phản ứng cháy giữa Hydro và Oxy sinh ra nước tỏa nhiệt cực mạnh — chính là nhiên liệu đẩy tên lửa bay vào vũ trụ đấy. Cùng mình xem mô hình 3D phân tử nước nhé!',
       latexFormula: '2H_2 + O_2 --> 2H_2O   (goc HOH ~ 104.5^°)',
       steps: [
         {
           stepNum: 1,
           title: 'Cân bằng phương trình phản ứng hóa học',
           explanation:
-            'Theo định luật bảo toàn nguyên tố, số nguyên tử H và O ở hai vế trước và sau phản ứng phải hoàn toàn bằng nhau.',
+            'Mình cần đếm số nguyên tử H và O ở hai vế trước và sau phản ứng sao cho bằng khít nhau.',
           whyReason:
-            'TẠI SAO: Một phân tử O₂ có 2 nguyên tử Oxy, nên cần tạo ra 2 phân tử H₂O để chứa đủ 2 nguyên tử Oxy đó. Khi đó cần 4 nguyên tử Hydro, tức là 2 phân tử H₂.',
+            'TẠI SAO: Một phân tử O₂ có sẵn 2 nguyên tử Oxy, nghĩa là mình ghép được 2 phân tử H₂O, kéo theo cần 4 nguyên tử Hydro (tức là 2 phân tử H₂).',
           calculation: '2H₂ (khí) + O₂ (khí) ⟶ 2H₂O (hơi) + Q (tỏa nhiệt).',
         },
         {
           stepNum: 2,
           title: 'Tỉ lệ thể tích các chất khí tham gia',
           explanation:
-            'Theo định luật Avogadro, ở cùng điều kiện nhiệt độ và áp suất, tỉ lệ thể tích các chất khí bằng chính tỉ lệ hệ số mol trong phương trình.',
+            'Ở cùng nhiệt độ và áp suất, tỉ lệ thể tích các chất khí chính là tỉ lệ các hệ số đứng trước công thức.',
           whyReason:
-            'TẠI SAO: 1 mol khí bất kỳ ở điều kiện chuẩn đều chiếm một thể tích bằng nhau (22.4 lít hoặc 24.79 lít).',
+            'TẠI SAO: Trong cùng điều kiện, 1 mol khí nào cũng chiếm một khoảng thể tích bằng nhau nên chỉ cần nhìn thẳng vào hệ số cân bằng.',
           calculation: 'V(H₂) : V(O₂) : V(H₂O) = 2 : 1 : 2.',
         },
         {
           stepNum: 3,
           title: 'Cấu trúc hình học 3D gấp khúc của phân tử nước',
           explanation:
-            'Nguyên tử Oxy ở tâm liên kết với 2 nguyên tử Hydro. Do Oxy còn 2 cặp electron tự do không liên kết đẩy mạnh hai liên kết O-H gập lại.',
+            'Nguyên tử Oxy nằm ở giữa nối với 2 nguyên tử Hydro, nhưng hai nhánh không duỗi thẳng hàng mà hơi gập xuống thành chữ V.',
           whyReason:
-            'TẠI SAO: Lực đẩy của các cặp electron tự do làm góc liên kết H-O-H bị ép xuống còn khoảng 104.5° (thay vì 180° thẳng hàng).',
-          calculation: 'Góc liên kết H-O-H = 104.5° ⟹ Phân tử nước có cực tính mạnh.',
+            'TẠI SAO: Oxy còn dư 2 cặp electron tự do ở phía trên đẩy mạnh xuống, ép góc liên kết H-O-H khép lại còn 104.5°.',
+          calculation: 'Góc liên kết H-O-H = 104.5° ⟹ Phân tử nước gấp khúc và phân cực.',
         },
       ],
-      conclusion: 'KẾT LUẬN: Tỉ lệ phản ứng 2H₂ : 1O₂ tạo thành 2H₂O; phân tử nước gấp khúc góc 104.5°.',
+      conclusion: 'KẾT QUẢ: Tỉ lệ phản ứng 2H₂ : 1O₂ tạo thành 2H₂O; phân tử nước gấp khúc góc 104.5°.',
       simplerExplanation: {
         analogy: 'Lắp ráp mô hình lego xe',
         description:
-          'Bạn hãy tưởng tượng như lắp ráp lego: Cứ 2 cặp bánh xe đôi (2 phân tử H2) ghép với 1 khung thân xe (1 phân tử O2) thì sẽ lắp ráp thành công 2 chiếc xe hoàn chỉnh (2 phân tử H2O), không thừa không thiếu một mảnh ghép nào!',
+          'Giống như lắp ráp đồ chơi lego: Cứ 2 cặp bánh xe đôi (2 phân tử H₂) ghép với 1 khung thân xe (1 phân tử O₂) thì mình lắp được đúng 2 chiếc xe hoàn chỉnh (2 phân tử H₂O), không thừa không thiếu mảnh ghép nào!',
       },
+      memoryTips: [
+        '• Cân bằng phương trình trước — đọc tỉ lệ thể tích khí ngay theo hệ số vừa cân bằng.',
+        '• Hình dáng chữ V góc 104.5° giúp phân tử nước phân cực mạnh, hòa tan được nhiều chất.',
+      ],
       commonMistakes: [
         'Viết công thức nước thành H2O2 (đó là nước oxy già độc hại, không phải nước uống).',
         'Quên ghi hệ số 2 trước H2O làm phương trình không bảo toàn nguyên tử Oxy.',
