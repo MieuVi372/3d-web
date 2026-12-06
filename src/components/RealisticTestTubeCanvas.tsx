@@ -448,7 +448,7 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     const glassGeo = new THREE.LatheGeometry(buildTestTubeLatheProfile(), radialSegments);
     const glassMat = new THREE.MeshPhysicalMaterial({
       color: 0xdbeafe,
-      transmission: isSoftwareGl ? 0 : 0.94,
+      transmission: isSoftwareGl ? 0 : 0.95,
       thickness: 0.08,
       roughness: 0.05,
       metalness: 0.0,

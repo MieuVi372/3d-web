@@ -1243,16 +1243,62 @@ export const VirtualChemistryLab: React.FC = () => {
             />
           </div>
 
-          {/* Collapsible Advanced Controls (Fill Level, Temperature, 12 Presets) */}
+          {/* Always-Visible Fill Level & Temperature Sliders + Collapsible 12 Color Presets */}
           <div className="bg-[#1E293B] border-t border-white/10">
-            <div className="px-3.5 py-2 flex items-center justify-between">
+            <div className="px-3.5 pt-2.5 pb-1.5 grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="lab-fill-slider"
+                  className="text-[11px] font-semibold text-slate-200 shrink-0 w-24"
+                >
+                  Mực nước:{' '}
+                  <span className="font-mono text-[#7DD3FC] font-bold">
+                    {Math.round(computedFillLevel * 100)}%
+                  </span>
+                </label>
+                <input
+                  id="lab-fill-slider"
+                  type="range"
+                  aria-label="Mực chất lỏng"
+                  min={0.1}
+                  max={0.9}
+                  step={0.05}
+                  value={Math.max(0.1, computedFillLevel)}
+                  onChange={(e) => setCustomFillLevel(parseFloat(e.target.value))}
+                  className="w-full accent-[#0284C7] h-1.5 bg-[#0F172A] rounded-lg cursor-pointer"
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="lab-temp-slider"
+                  className="text-[11px] font-semibold text-slate-200 shrink-0 w-24"
+                >
+                  Nhiệt độ:{' '}
+                  <span className="font-mono text-[#FB923C] font-bold">{tubeTemp.toFixed(0)}°C</span>
+                </label>
+                <input
+                  id="lab-temp-slider"
+                  type="range"
+                  aria-label="Nhiệt độ ống nghiệm"
+                  min={-10}
+                  max={200}
+                  step={1}
+                  value={tubeTemp}
+                  onChange={(e) => setTubeTemp(parseInt(e.target.value, 10))}
+                  className="w-full accent-[#FB923C] h-1.5 bg-[#0F172A] rounded-lg cursor-pointer"
+                />
+              </div>
+            </div>
+
+            <div className="px-3.5 py-1.5 flex items-center justify-between border-t border-white/5">
               <button
                 type="button"
                 onClick={() => setShowAdvancedPanel((v) => !v)}
                 className="text-[11px] font-semibold text-slate-300 hover:text-white flex items-center gap-1.5 cursor-pointer"
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 text-[#7DD3FC]" />
-                <span>{showAdvancedPanel ? 'Thu gọn nâng cao' : 'Nâng cao (Mực nước • Nhiệt độ • 12 màu)'}</span>
+                <span>{showAdvancedPanel ? 'Thu gọn bảng 12 màu' : 'Bảng 12 màu hóa chất chuẩn'}</span>
               </button>
               <button
                 type="button"
@@ -1269,52 +1315,7 @@ export const VirtualChemistryLab: React.FC = () => {
             </div>
 
             {showAdvancedPanel && (
-              <div className="px-3.5 pb-3.5 pt-1 flex flex-col gap-2.5 border-t border-white/5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-                  <div className="flex items-center gap-2">
-                    <label
-                      htmlFor="lab-fill-slider"
-                      className="text-[11px] font-semibold text-slate-300 shrink-0 w-24"
-                    >
-                      Mực nước:{' '}
-                      <span className="font-mono text-[#7DD3FC] font-bold">
-                        {Math.round(computedFillLevel * 100)}%
-                      </span>
-                    </label>
-                    <input
-                      id="lab-fill-slider"
-                      type="range"
-                      aria-label="Mực chất lỏng"
-                      min={0}
-                      max={0.9}
-                      step={0.05}
-                      value={computedFillLevel}
-                      onChange={(e) => setCustomFillLevel(parseFloat(e.target.value))}
-                      className="w-full accent-[#0284C7] h-1.5 bg-[#0F172A] rounded-lg cursor-pointer"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <label
-                      htmlFor="lab-temp-slider"
-                      className="text-[11px] font-semibold text-slate-300 shrink-0 w-24"
-                    >
-                      Nhiệt độ:{' '}
-                      <span className="font-mono text-[#FB923C] font-bold">{tubeTemp.toFixed(0)}°C</span>
-                    </label>
-                    <input
-                      id="lab-temp-slider"
-                      type="range"
-                      aria-label="Nhiệt độ ống nghiệm"
-                      min={15}
-                      max={100}
-                      step={1}
-                      value={tubeTemp}
-                      onChange={(e) => setTubeTemp(parseInt(e.target.value, 10))}
-                      className="w-full accent-[#FB923C] h-1.5 bg-[#0F172A] rounded-lg cursor-pointer"
-                    />
-                  </div>
-                </div>
+              <div className="px-3.5 pb-3 pt-1 flex flex-col gap-2 border-t border-white/5">
 
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-[10px] text-slate-400 font-semibold shrink-0 mr-0.5">
@@ -1511,28 +1512,33 @@ export const VirtualChemistryLab: React.FC = () => {
                   <div
                     key={entry.uid}
                     data-testid="notebook-entry-card"
-                    className="p-3 rounded-xl bg-[#0F172A] border border-white/10 space-y-1.5 text-xs"
+                    style={{
+                      backgroundColor: '#FEF3C7',
+                      backgroundImage:
+                        'repeating-linear-gradient(transparent, transparent 23px, rgba(180, 130, 50, 0.16) 24px)',
+                    }}
+                    className="p-3 rounded-xl border border-amber-300 text-[#0F172A] shadow-sm space-y-1.5 text-xs"
                   >
-                    <div className="flex items-center justify-between gap-1 text-[10px]">
-                      <span className="font-mono font-bold text-[#7DD3FC]">
+                    <div className="flex items-center justify-between gap-1 text-[10px] border-b border-amber-300/70 pb-1">
+                      <span className="font-mono font-bold text-slate-800">
                         Phản ứng #{entry.index} — {entry.time}
                       </span>
                       {entry.repeatCount > 1 && (
-                        <span className="px-1.5 py-0.2 rounded bg-amber-950/80 text-amber-300 border border-amber-500/40 font-semibold">
+                        <span className="px-1.5 py-0.2 rounded bg-amber-200 text-amber-900 border border-amber-400 font-semibold">
                           Lần {entry.repeatCount}
                         </span>
                       )}
                     </div>
 
-                    <div className="font-mono text-[11px] font-bold text-[#FB923C] leading-snug">
+                    <div className="font-mono text-[11px] font-bold text-orange-700 leading-snug">
                       {entry.reaction.equation}
                     </div>
 
-                    <div className="text-[10px] text-[#86EFAC] font-medium">
+                    <div className="text-[10px] text-emerald-800 font-semibold">
                       Loại: {entry.reaction.reactionTypeLabel}
                     </div>
 
-                    <ul className="list-disc pl-3.5 text-[10px] text-slate-300 space-y-0.5">
+                    <ul className="list-disc pl-3.5 text-[10px] text-slate-800 space-y-0.5">
                       {entry.reaction.observations.slice(0, 2).map((o, idx) => (
                         <li key={idx}>{o}</li>
                       ))}
@@ -1543,7 +1549,7 @@ export const VirtualChemistryLab: React.FC = () => {
                         <img
                           src={entry.snapshotUrl}
                           alt={`Ảnh ống nghiệm phản ứng #${entry.index}`}
-                          className="w-full h-24 object-cover rounded-lg border border-white/15"
+                          className="w-full h-24 object-cover rounded-lg border border-amber-300"
                         />
                       </div>
                     )}
@@ -1554,25 +1560,25 @@ export const VirtualChemistryLab: React.FC = () => {
                       onChange={(e) => handleUpdateNote(entry.uid, e.target.value)}
                       placeholder="Ghi chú riêng của bạn..."
                       aria-label={`Ghi chú cho phản ứng #${entry.index}`}
-                      className="w-full px-2 py-1 rounded-lg bg-[#1E293B] border border-white/10 text-[10px] text-white placeholder:text-slate-500 focus:outline-none focus:border-[#7DD3FC]"
+                      className="w-full px-2 py-1 rounded-lg bg-white/80 border border-amber-300 text-[10px] text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-orange-500"
                     />
 
-                    <div className="flex items-center justify-between gap-1 pt-1 border-t border-white/5">
+                    <div className="flex items-center justify-between gap-1 pt-1 border-t border-amber-300/70">
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() => handleCopyEntry(entry)}
                           aria-label={`Copy phản ứng #${entry.index}`}
-                          className="px-2 py-1 rounded-md bg-[#1E293B] hover:bg-slate-700 text-[10px] text-slate-200 flex items-center gap-1 cursor-pointer"
+                          className="px-2 py-1 rounded-md bg-white/80 hover:bg-white border border-amber-300 text-[10px] text-slate-800 flex items-center gap-1 cursor-pointer"
                         >
                           {copiedUid === entry.uid ? (
                             <>
-                              <Check className="w-3 h-3 text-[#86EFAC]" />
-                              <span className="text-[#86EFAC]">Đã copy</span>
+                              <Check className="w-3 h-3 text-emerald-600" />
+                              <span className="text-emerald-700 font-semibold">Đã copy</span>
                             </>
                           ) : (
                             <>
-                              <Copy className="w-3 h-3 text-[#7DD3FC]" />
+                              <Copy className="w-3 h-3 text-sky-700" />
                               <span>Copy</span>
                             </>
                           )}
@@ -1581,9 +1587,9 @@ export const VirtualChemistryLab: React.FC = () => {
                           type="button"
                           onClick={() => handleCaptureEntry(entry.uid)}
                           aria-label={`Chụp ảnh ống nghiệm cho phản ứng #${entry.index}`}
-                          className="px-2 py-1 rounded-md bg-[#1E293B] hover:bg-slate-700 text-[10px] text-slate-200 flex items-center gap-1 cursor-pointer"
+                          className="px-2 py-1 rounded-md bg-white/80 hover:bg-white border border-amber-300 text-[10px] text-slate-800 flex items-center gap-1 cursor-pointer"
                         >
-                          <Camera className="w-3 h-3 text-[#FB923C]" />
+                          <Camera className="w-3 h-3 text-orange-600" />
                           <span>Chụp</span>
                         </button>
                       </div>
@@ -1592,7 +1598,7 @@ export const VirtualChemistryLab: React.FC = () => {
                         type="button"
                         onClick={() => handleDeleteEntry(entry.uid)}
                         aria-label={`Xóa phản ứng #${entry.index}`}
-                        className="p-1 rounded-md text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 cursor-pointer"
+                        className="p-1 rounded-md text-slate-600 hover:text-rose-700 hover:bg-rose-100 cursor-pointer"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>

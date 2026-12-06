@@ -218,6 +218,7 @@ export const MathIntersection3D: React.FC = () => {
   const [paintColor, setPaintColor] = useState<string>('#EF4444');
   const [renamingVertexId, setRenamingVertexId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState<string>('');
+  const [showDrawGuide, setShowDrawGuide] = useState<boolean>(true);
   const [menelausTri, setMenelausTri] = useState<[string, string, string]>(['A', 'B', 'C']);
   const [alignPlane, setAlignPlane] = useState<{ normal: V3; nonce: number } | null>(null);
 
@@ -1391,8 +1392,8 @@ export const MathIntersection3D: React.FC = () => {
         </div>
 
         {/* ROW 2: Drawing Tools (Điểm, Cạnh, Mặt, Di chuyển + extras) & Viewport Controls */}
-        <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-slate-200 flex-wrap">
-          <div className="flex items-center gap-1 flex-wrap">
+        <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-slate-200 overflow-x-auto sm:overflow-visible flex-nowrap sm:flex-wrap">
+          <div className="flex items-center gap-1 shrink-0 sm:shrink sm:flex-wrap">
             {[
               { id: 'add_point' as const, label: 'Điểm', icon: <Crosshair className="w-3 h-3" /> },
               { id: 'add_edge' as const, label: 'Cạnh', icon: <Plus className="w-3 h-3" /> },
@@ -1625,6 +1626,7 @@ export const MathIntersection3D: React.FC = () => {
                   { id: 'tetrahedron' as const, label: 'Tứ diện' },
                   { id: 'pyramid' as const, label: 'Chóp' },
                   { id: 'prism' as const, label: 'Lăng trụ' },
+                  { id: 'box' as const, label: 'Hình hộp' },
                   { id: 'empty' as const, label: 'Bảng trống' },
                 ].map((pr) => (
                   <button
@@ -2017,6 +2019,21 @@ export const MathIntersection3D: React.FC = () => {
                   Hủy
                 </button>
               </form>
+            )}
+
+            {/* First-time Draw Guide Tooltip */}
+            {showDrawGuide && subMode === 'draw' && (
+              <div className="hidden sm:flex absolute bottom-3 right-3 z-10 items-center gap-2 bg-white/95 border border-slate-200 rounded-xl px-3 py-1.5 shadow-sm text-[11px] text-slate-700">
+                <span>👆 Click đặt điểm • 📏 Chọn 2 điểm vẽ cạnh • 🔷 Chọn 3 điểm vẽ mặt • ✋ Kéo di chuyển</span>
+                <button
+                  type="button"
+                  onClick={() => setShowDrawGuide(false)}
+                  aria-label="Đóng hướng dẫn"
+                  className="text-slate-400 hover:text-slate-700 font-bold ml-1"
+                >
+                  ×
+                </button>
+              </div>
             )}
 
             {/* Bottom-left Compact Legend */}

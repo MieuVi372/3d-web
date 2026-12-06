@@ -88,6 +88,7 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
   const snapRingRef = useRef<THREE.Mesh | null>(null);
   const previewLineRef = useRef<THREE.Mesh | null>(null);
   const camStateRef = useRef({ yaw: 0.45, pitch: 0.32, dist: 6.8 });
+  const targetCamStateRef = useRef({ yaw: 0.45, pitch: 0.32, dist: 6.8 });
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -311,8 +312,7 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
         const pinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
         const delta = prevPinchDist - pinchDist;
         prevPinchDist = pinchDist;
-        camStateRef.current.dist = Math.max(2, Math.min(10, camStateRef.current.dist + delta * 0.02));
-        updateCam();
+        targetCamStateRef.current.dist = Math.max(2, Math.min(10, targetCamStateRef.current.dist + delta * 0.02));
         lastInteract = Date.now();
         return;
       }
@@ -345,9 +345,11 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
         const dx = e.clientX - lastPos.x;
         const dy = e.clientY - lastPos.y;
         lastPos = { x: e.clientX, y: e.clientY };
-        camStateRef.current.yaw -= dx * 0.008;
-        camStateRef.current.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, camStateRef.current.pitch + dy * 0.006));
-        updateCam();
+        targetCamStateRef.current.yaw -= dx * 0.008;
+        targetCamStateRef.current.pitch = Math.max(
+          -MAX_PITCH,
+          Math.min(MAX_PITCH, targetCamStateRef.current.pitch + dy * 0.006)
+        );
         lastInteract = Date.now();
         return;
       }
@@ -604,8 +606,7 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      camStateRef.current.dist = Math.max(2, Math.min(10, camStateRef.current.dist + e.deltaY * 0.004));
-      updateCam();
+      targetCamStateRef.current.dist = Math.max(2, Math.min(10, targetCamStateRef.current.dist + e.deltaY * 0.004));
       lastInteract = Date.now();
     };
 
@@ -671,14 +672,35 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
         lerpReset.elapsed = Math.min(0.5, lerpReset.elapsed + dt);
         const k = lerpReset.elapsed / 0.5;
         const ease = 1 - Math.pow(1 - k, 3);
-        camStateRef.current.yaw = lerpReset.yaw + (0.45 - lerpReset.yaw) * ease;
-        camStateRef.current.pitch = lerpReset.pitch + (0.32 - lerpReset.pitch) * ease;
-        camStateRef.current.dist = lerpReset.dist + (6.8 - lerpReset.dist) * ease;
+        const nextYaw = lerpReset.yaw + (0.45 - lerpReset.yaw) * ease;
+        const nextPitch = lerpReset.pitch + (0.32 - lerpReset.pitch) * ease;
+        const nextDist = lerpReset.dist + (6.8 - lerpReset.dist) * ease;
+        camStateRef.current.yaw = nextYaw;
+        camStateRef.current.pitch = nextPitch;
+        camStateRef.current.dist = nextDist;
+        targetCamStateRef.current.yaw = nextYaw;
+        targetCamStateRef.current.pitch = nextPitch;
+        targetCamStateRef.current.dist = nextDist;
         updateCam();
         if (k >= 1) lerpReset.active = false;
-      } else if (cur.autoRotate && !isOrbitDragging && !draggingPointId && Date.now() - lastInteract > 2500) {
-        camStateRef.current.yaw += dt * ((15 * Math.PI) / 180); // Exact 15 deg/s idle rotation
-        updateCam();
+      } else {
+        if (cur.autoRotate && !isOrbitDragging && !draggingPointId && Date.now() - lastInteract > 2500) {
+          targetCamStateRef.current.yaw += dt * ((15 * Math.PI) / 180); // Exact 15 deg/s idle rotation
+        }
+        // OrbitControls-grade smooth damping (dampingFactor = 0.08 at 60fps)
+        const damp = 1 - Math.pow(1 - 0.08, Math.max(0.1, dt * 60));
+        const curCam = camStateRef.current;
+        const tgtCam = targetCamStateRef.current;
+        if (
+          Math.abs(tgtCam.yaw - curCam.yaw) > 1e-5 ||
+          Math.abs(tgtCam.pitch - curCam.pitch) > 1e-5 ||
+          Math.abs(tgtCam.dist - curCam.dist) > 1e-5
+        ) {
+          curCam.yaw += (tgtCam.yaw - curCam.yaw) * damp;
+          curCam.pitch += (tgtCam.pitch - curCam.pitch) * damp;
+          curCam.dist += (tgtCam.dist - curCam.dist) * damp;
+          updateCam();
+        }
       }
 
       kitRef.current?.updateZoomScale(camStateRef.current.dist, t);
@@ -725,6 +747,7 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
   useEffect(() => {
     if (!props.resetSignal) return;
     camStateRef.current = { yaw: 0.45, pitch: 0.32, dist: 6.8 };
+    targetCamStateRef.current = { yaw: 0.45, pitch: 0.32, dist: 6.8 };
     const cam = cameraRef.current;
     if (cam) {
       const { yaw, pitch, dist } = camStateRef.current;
@@ -755,6 +778,7 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
     const maxPitch = Math.PI / 3;
     const pitch = Math.max(-maxPitch, Math.min(maxPitch, Math.asin(Math.max(-0.98, Math.min(0.98, uy)))));
     camStateRef.current = { yaw, pitch, dist: 6.0 };
+    targetCamStateRef.current = { yaw, pitch, dist: 6.0 };
     const cam = cameraRef.current;
     if (cam) {
       const dist = camStateRef.current.dist;

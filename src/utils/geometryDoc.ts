@@ -570,9 +570,40 @@ export function problemToGeometryDoc(problem: GeometryProblem): GeometryDoc {
 /**
  * Starter GeometryDoc templates for Interactive Drawing Studio
  */
-export function createPresetGeometryDoc(preset: 'tetrahedron' | 'pyramid' | 'prism' | 'empty'): GeometryDoc {
+export function createPresetGeometryDoc(
+  preset: 'tetrahedron' | 'pyramid' | 'prism' | 'box' | 'empty'
+): GeometryDoc {
   if (preset === 'empty') {
     return { points: [], edges: [], planes: [] };
+  }
+  if (preset === 'box') {
+    return {
+      points: [
+        { id: 'A', label: 'A', def: { k: 'free', p: [-1.1, -1.1, -1.1] } },
+        { id: 'B', label: 'B', def: { k: 'free', p: [1.1, -1.1, -1.1] } },
+        { id: 'C', label: 'C', def: { k: 'free', p: [1.1, -1.1, 1.1] } },
+        { id: 'D', label: 'D', def: { k: 'free', p: [-1.1, -1.1, 1.1] } },
+        { id: "A'", label: "A'", def: { k: 'free', p: [-1.1, 1.1, -1.1] } },
+        { id: "B'", label: "B'", def: { k: 'free', p: [1.1, 1.1, -1.1] } },
+        { id: "C'", label: "C'", def: { k: 'free', p: [1.1, 1.1, 1.1] } },
+        { id: "D'", label: "D'", def: { k: 'free', p: [-1.1, 1.1, 1.1] } },
+      ],
+      edges: [
+        { a: 'A', b: 'B' },
+        { a: 'B', b: 'C' },
+        { a: 'C', b: 'D' },
+        { a: 'D', b: 'A' },
+        { a: "A'", b: "B'" },
+        { a: "B'", b: "C'" },
+        { a: "C'", b: "D'" },
+        { a: "D'", b: "A'" },
+        { a: 'A', b: "A'" },
+        { a: 'B', b: "B'" },
+        { a: 'C', b: "C'" },
+        { a: 'D', b: "D'" },
+      ],
+      planes: [{ id: 'diag', through: ['A', 'C', "B'"], label: "Mặt phẳng (ACB')" }],
+    };
   }
   if (preset === 'tetrahedron') {
     return {
