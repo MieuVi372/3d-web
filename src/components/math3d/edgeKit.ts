@@ -224,7 +224,12 @@ export function buildGeometryVisuals(
       solidVisibleSegs.push({ p1, p2, baseRadius: baseR, color: edgeColor });
       if (options.hiddenLineDepth) {
         for (const [d1, d2] of buildDashSegments(p1, p2, 0.12, 0.08)) {
-          hiddenDashSegs.push({ p1: d1, p2: d2, baseRadius: 0.015, color: edge.color || '#64748B' });
+          hiddenDashSegs.push({
+            p1: d1,
+            p2: d2,
+            baseRadius: baseR + 0.0008,
+            color: edge.color || '#64748B',
+          });
         }
       }
     }
@@ -340,8 +345,8 @@ export function buildGeometryVisuals(
     solidVisibleSegs,
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.42,
-      metalness: 0.12,
+      roughness: 0.6,
+      metalness: 0.1,
       emissive: 0x0f172a,
       emissiveIntensity: 0.12,
     }),
@@ -354,6 +359,9 @@ export function buildGeometryVisuals(
       color: 0xffffff,
       depthFunc: THREE.GreaterDepth,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
       transparent: true,
       opacity: 0.68,
     }),

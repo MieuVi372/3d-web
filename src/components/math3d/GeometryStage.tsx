@@ -58,6 +58,8 @@ export interface GeometryStageProps {
   onCaptureSnapshot?: (dataUrl: string) => void;
   onPlacePoint?: (coords: V3) => void;
   onMoveFreePoint?: (id: string, coords: V3) => void;
+  /** Called once at the start of each vertex drag so the parent can snapshot Undo history */
+  onMoveStart?: (id: string) => void;
   onSelectVertex?: (id: string) => void;
   onClickEdge?: (a: string, b: string, ratioT: number) => void;
   onPaintTarget?: (target: { kind: 'vertex'; id: string } | { kind: 'edge'; a: string; b: string } | { kind: 'face'; vertices: string[] }) => void;
@@ -69,6 +71,10 @@ export interface GeometryStageProps {
   onDropPerp?: (pointId: string, a: string, b: string) => void;
   onCompleteFreehandStroke?: (vertices: V3[], closed: boolean) => void;
   onHoverInfo?: (info: string | null) => void;
+  /** Opened via right-click (desktop) or 0.5s long-press (mobile) */
+  onOpenToolbar?: () => void;
+  /** Closed when clicking canvas outside the hidden toolbar */
+  onCloseToolbar?: () => void;
 }
 
 function snapHalf(v: number): number {
@@ -204,6 +210,19 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
     let isFreehandDrawing = false;
     let freehandPts: V3[] = [];
     let draggingPointId: string | null = null;
+    let dragStartedNotified = false;
+    const dragPlane = new THREE.Plane();
+    const dragOffset = new THREE.Vector3();
+    const dragCamDir = new THREE.Vector3();
+    const dragHitTmp = new THREE.Vector3();
+    let longPressTimer: number | null = null;
+    let longPressTriggered = false;
+    const clearLongPress = () => {
+      if (longPressTimer !== null) {
+        window.clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+    };
     let downPos = { x: 0, y: 0 };
     let lastPos = { x: 0, y: 0 };
     let lastInteract = 0;
@@ -236,6 +255,43 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
       return [clampCoord(hit.x), clampCoord(hit.y), clampCoord(hit.z)];
     };
 
+    /**
+     * FIX (Lỗi 3 — điểm không kéo được): vertex spheres are only ~0.05 world units
+     * (≈6px on screen), so ray-vs-sphere picking almost always missed and the press
+     * fell through to camera orbit. Pick the nearest vertex in SCREEN space instead,
+     * with a generous tolerance (18px mouse / 26px touch).
+     */
+    const _projVec = new THREE.Vector3();
+    const pickVertexScreen = (
+      clientX: number,
+      clientY: number,
+      pointerType: string = 'mouse',
+      freeOnly = false
+    ): { id: string; isDerived: boolean } | null => {
+      const kit = kitRef.current;
+      if (!kit) return null;
+      const rect = canvas.getBoundingClientRect();
+      const tol = pointerType === 'touch' ? 26 : 18;
+      let best: { id: string; isDerived: boolean } | null = null;
+      let bestD = tol;
+      for (const mesh of kit.vertexMeshes) {
+        const ud = mesh.userData as { vertexId?: string; isDerived?: boolean };
+        if (!ud.vertexId) continue;
+        if (freeOnly && ud.isDerived) continue;
+        mesh.getWorldPosition(_projVec);
+        _projVec.project(camera);
+        if (_projVec.z > 1) continue; // behind camera
+        const sx = rect.left + ((_projVec.x + 1) / 2) * rect.width;
+        const sy = rect.top + ((1 - _projVec.y) / 2) * rect.height;
+        const d = Math.hypot(sx - clientX, sy - clientY);
+        if (d < bestD) {
+          bestD = d;
+          best = { id: ud.vertexId, isDerived: Boolean(ud.isDerived) };
+        }
+      }
+      return best;
+    };
+
     const updateFreehandTrail = (pts: V3[]) => {
       if (pts.length < 2) {
         freehandLine.visible = false;
@@ -253,6 +309,8 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
     };
 
     const onPointerDown = (e: PointerEvent) => {
+      clearLongPress();
+      longPressTriggered = false;
       activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (activePointers.size === 2) {
         const pts = Array.from(activePointers.values());
@@ -268,11 +326,14 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
       lastInteract = Date.now();
 
       const cur = propsRef.current;
-      // Right-click always orbits seamlessly even when drawing tools are selected
+      // Right-click opens hidden vertical toolbar
       if (e.button === 2) {
-        isOrbitDragging = true;
+        cur.onOpenToolbar?.();
         return;
       }
+
+      // Close hidden toolbar when clicking/touching on canvas
+      cur.onCloseToolbar?.();
 
       if (cur.activeTool === 'freehand') {
         const pt = raycastWorkPlane(e.clientX, e.clientY, false);
@@ -286,18 +347,46 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
       }
 
       if ((cur.activeTool === 'move_point' || cur.activeTool === 'smart') && kitRef.current) {
-        const rect = canvas.getBoundingClientRect();
-        ndc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-        ndc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
-        raycaster.setFromCamera(ndc, camera);
-        const hits = raycaster.intersectObjects(kitRef.current.vertexMeshes, false);
-        const freeHit = hits.find((h) => !h.object.userData.isDerived);
-        if (freeHit) {
-          draggingPointId = freeHit.object.userData.vertexId;
+        const picked = pickVertexScreen(e.clientX, e.clientY, e.pointerType, true);
+        if (picked) {
+          draggingPointId = picked.id;
+          dragStartedNotified = false;
+          // Camera-facing plane through the vertex eliminates vertical jump when dragging
+          const coords = resolvedRef.current?.coordsMap.get(picked.id);
+          if (coords) {
+            const vPos = new THREE.Vector3(...coords);
+            camera.getWorldDirection(dragCamDir);
+            dragPlane.setFromNormalAndCoplanarPoint(dragCamDir.negate(), vPos);
+            const rect = canvas.getBoundingClientRect();
+            ndc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+            ndc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+            raycaster.setFromCamera(ndc, camera);
+            if (raycaster.ray.intersectPlane(dragPlane, dragHitTmp)) {
+              dragOffset.copy(vPos).sub(dragHitTmp);
+            } else {
+              dragOffset.set(0, 0, 0);
+            }
+          }
           canvas.setPointerCapture(e.pointerId);
           return;
         }
+        if (cur.activeTool === 'move_point') {
+          const derivedHit = pickVertexScreen(e.clientX, e.clientY, e.pointerType, false);
+          if (derivedHit) {
+            emitHover(`Điểm ${derivedHit.id} là điểm dựng (trung điểm/tỉ lệ) — kéo các đỉnh gốc để nó tự cập nhật.`);
+          }
+        }
       }
+
+      // Mobile 0.5s long-press on canvas opens the hidden toolbar
+      if (e.pointerType === 'touch') {
+        longPressTimer = window.setTimeout(() => {
+          longPressTriggered = true;
+          isOrbitDragging = false;
+          propsRef.current.onOpenToolbar?.();
+        }, 500);
+      }
+
       isOrbitDragging = true;
     };
 
@@ -332,8 +421,22 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
       }
 
       if (draggingPointId) {
-        const pt = raycastWorkPlane(e.clientX, e.clientY, !e.shiftKey);
-        if (pt) {
+        const moveDist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+        if (moveDist < 3) return;
+        const rect = canvas.getBoundingClientRect();
+        ndc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+        ndc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+        raycaster.setFromCamera(ndc, camera);
+        if (raycaster.ray.intersectPlane(dragPlane, dragHitTmp)) {
+          dragHitTmp.add(dragOffset);
+          const snap01 = (v: number) =>
+            Math.max(-4, Math.min(4, e.shiftKey ? Number(v.toFixed(2)) : Math.round(v * 10) / 10));
+          const pt: V3 = [snap01(dragHitTmp.x), snap01(dragHitTmp.y), snap01(dragHitTmp.z)];
+          // Snapshot once for Undo before the first real movement of this drag
+          if (!dragStartedNotified) {
+            dragStartedNotified = true;
+            cur.onMoveStart?.(draggingPointId);
+          }
           cur.onMoveFreePoint?.(draggingPointId, pt);
           emitHover(`Đang kéo ${draggingPointId}(${pt[0].toFixed(1)}; ${pt[1].toFixed(1)}; ${pt[2].toFixed(1)})`);
         }
@@ -344,6 +447,9 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
       if (isOrbitDragging) {
         const dx = e.clientX - lastPos.x;
         const dy = e.clientY - lastPos.y;
+        if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 8) {
+          clearLongPress();
+        }
         lastPos = { x: e.clientX, y: e.clientY };
         targetCamStateRef.current.yaw -= dx * 0.008;
         targetCamStateRef.current.pitch = Math.max(
@@ -354,22 +460,21 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
         return;
       }
 
-      // Live Hover Inspection on vertices & edges
+      // Live Hover Inspection on vertices (screen-space) & edges
       if (kitRef.current && resolvedRef.current) {
-        const rect = canvas.getBoundingClientRect();
-        ndc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-        ndc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
-        raycaster.setFromCamera(ndc, camera);
-        const vHits = raycaster.intersectObjects(kitRef.current.vertexMeshes, false);
-        if (vHits.length > 0) {
-          const vId = vHits[0].object.userData.vertexId as string;
-          const pt = resolvedRef.current.points.find((p) => p.id === vId);
+        const hoveredV = pickVertexScreen(e.clientX, e.clientY, e.pointerType, false);
+        if (hoveredV) {
+          const pt = resolvedRef.current.points.find((p) => p.id === hoveredV.id);
           if (pt) {
             emitHover(
               `Đỉnh ${pt.label} (${pt.coords[0].toFixed(1)}; ${pt.coords[1].toFixed(1)}; ${pt.coords[2].toFixed(1)})${pt.role ? ` • ${pt.role}` : ''}`
             );
           }
         } else {
+          const rect = canvas.getBoundingClientRect();
+          ndc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+          ndc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+          raycaster.setFromCamera(ndc, camera);
           const eHits = raycaster.intersectObjects(kitRef.current.edgeHitboxes, false);
           if (eHits.length > 0) {
             const { a, b } = eHits[0].object.userData as { a: string; b: string };
@@ -431,8 +536,13 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      clearLongPress();
       activePointers.delete(e.pointerId);
       if (activePointers.size < 2) prevPinchDist = null;
+      if (longPressTriggered) {
+        longPressTriggered = false;
+        return;
+      }
       if (isFreehandDrawing) {
         isFreehandDrawing = false;
         freehandLine.visible = false;
@@ -493,12 +603,12 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
       ndc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
       raycaster.setFromCamera(ndc, camera);
 
-      // 0. Paint or Delete tool: target vertex, edge, or 3D face
+      // 0. Paint or Delete tool: target vertex (screen-space), edge, or 3D face
       if (kitRef.current && (cur.activeTool === 'paint' || cur.activeTool === 'delete')) {
         const dispatch = cur.activeTool === 'paint' ? cur.onPaintTarget : cur.onDeleteTarget;
-        const vHits = raycaster.intersectObjects(kitRef.current.vertexMeshes, false);
-        if (vHits.length > 0) {
-          dispatch?.({ kind: 'vertex', id: vHits[0].object.userData.vertexId });
+        const pickedV = pickVertexScreen(e.clientX, e.clientY, e.pointerType, false);
+        if (pickedV) {
+          dispatch?.({ kind: 'vertex', id: pickedV.id });
           return;
         }
         const eHits = raycaster.intersectObjects(kitRef.current.edgeHitboxes, false);
@@ -517,9 +627,9 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
 
       // 0b. Menelaus 3D->2D face picker
       if (kitRef.current && cur.activeTool === 'menelaus') {
-        const vHits = raycaster.intersectObjects(kitRef.current.vertexMeshes, false);
-        if (vHits.length > 0) {
-          cur.onSelectVertex?.(vHits[0].object.userData.vertexId);
+        const pickedV = pickVertexScreen(e.clientX, e.clientY, e.pointerType, false);
+        if (pickedV) {
+          cur.onSelectVertex?.(pickedV.id);
           return;
         }
         const fHits = raycaster.intersectObjects(kitRef.current.faceMeshes, false);
@@ -531,7 +641,7 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
         return;
       }
 
-      // 1. Check vertex click
+      // 1. Check vertex click (screen-space tolerance so clicking vertices never misses)
       if (
         kitRef.current &&
         (cur.activeTool === 'smart' ||
@@ -540,9 +650,9 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
           cur.activeTool === 'drop_perp' ||
           cur.activeTool === 'orbit')
       ) {
-        const vHits = raycaster.intersectObjects(kitRef.current.vertexMeshes, false);
-        if (vHits.length > 0) {
-          cur.onSelectVertex?.(vHits[0].object.userData.vertexId);
+        const pickedV = pickVertexScreen(e.clientX, e.clientY, e.pointerType, false);
+        if (pickedV) {
+          cur.onSelectVertex?.(pickedV.id);
           return;
         }
       }
@@ -620,13 +730,9 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
 
     const onDblClick = (e: MouseEvent) => {
       if (kitRef.current && propsRef.current.onRenameVertex) {
-        const rect = canvas.getBoundingClientRect();
-        ndc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-        ndc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
-        raycaster.setFromCamera(ndc, camera);
-        const vHits = raycaster.intersectObjects(kitRef.current.vertexMeshes, false);
-        if (vHits.length > 0) {
-          propsRef.current.onRenameVertex(vHits[0].object.userData.vertexId);
+        const pickedV = pickVertexScreen(e.clientX, e.clientY, 'mouse', false);
+        if (pickedV) {
+          propsRef.current.onRenameVertex(pickedV.id);
           return;
         }
       }
@@ -684,7 +790,7 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
         updateCam();
         if (k >= 1) lerpReset.active = false;
       } else {
-        if (cur.autoRotate && !isOrbitDragging && !draggingPointId && Date.now() - lastInteract > 2500) {
+        if (cur.autoRotate && !isOrbitDragging && !draggingPointId && Date.now() - lastInteract > 3000) {
           targetCamStateRef.current.yaw += dt * ((15 * Math.PI) / 180); // Exact 15 deg/s idle rotation
         }
         // OrbitControls-grade smooth damping (dampingFactor = 0.08 at 60fps)
@@ -709,6 +815,7 @@ export const GeometryStage: React.FC<GeometryStageProps> = (props) => {
     animate();
 
     return () => {
+      clearLongPress();
       cancelAnimationFrame(animId);
       canvas.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);

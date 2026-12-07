@@ -1096,3 +1096,27 @@ test('Chemistry 5-effect multi-stage timelines advance monotonically across all 
   assert.equal(getExothermicStageProfile(5.5, true).emissive, 0.7);
   assert.equal(getGlowStageProfile(7.0).lightIntensity, 0.8);
 });
+
+test('Geometry presets: box (8 vertices, 12 edges) and tetrahedron midpoint M on AB have finite connected geometry', async () => {
+  const { createPresetGeometryDoc, resolveGeometryDoc } = await import('./geometryDoc.ts');
+
+  const boxDoc = createPresetGeometryDoc('box');
+  assert.equal(boxDoc.points.length, 8);
+  assert.equal(boxDoc.edges.length, 12);
+  const resolvedBox = resolveGeometryDoc(boxDoc);
+  assert.equal(resolvedBox.edges.length, 12);
+  for (const [, v] of resolvedBox.coordsMap) {
+    assert.ok(v.every((n) => Number.isFinite(n)));
+  }
+
+  const tetraDoc = createPresetGeometryDoc('tetrahedron');
+  const resolvedTetra = resolveGeometryDoc(tetraDoc);
+  const A = resolvedTetra.coordsMap.get('A')!;
+  const B = resolvedTetra.coordsMap.get('B')!;
+  const M = resolvedTetra.coordsMap.get('M')!;
+  assert.ok(A && B && M);
+  for (let i = 0; i < 3; i++) {
+    assert.ok(Math.abs(M[i] - (A[i] + B[i]) / 2) < 1e-6);
+  }
+  assert.equal(resolvedTetra.edges.length, 6);
+});

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Sparkles,
@@ -27,6 +27,7 @@ import {
   Save,
   Camera,
   Share2,
+  Menu,
 } from 'lucide-react';
 import { sound } from '../utils/soundEffects';
 import { GEOMETRY_PROBLEMS } from '../data/geometryProblemsData';
@@ -186,7 +187,7 @@ function loadInitialDrawDoc(): GeometryDoc {
 
 export const MathIntersection3D: React.FC = () => {
   // Primary mode switch: 'draw' (Vẽ tay), 'ai_parse' (AI vẽ), 'menelaus' (Manelau 3D<->2D), 'bank' (Kho đề SGK), 'surfaces' (5 Mặt cong)
-  const [subMode, setSubMode] = useState<'draw' | 'ai_parse' | 'menelaus' | 'bank' | 'surfaces'>('bank');
+  const [subMode, setSubMode] = useState<'draw' | 'ai_parse' | 'menelaus' | 'bank' | 'surfaces'>('draw');
 
   // =========================================================================
   // CHẾ ĐỘ KHO ĐỀ SGK
@@ -208,9 +209,15 @@ export const MathIntersection3D: React.FC = () => {
   // =========================================================================
   // CHẾ ĐỘ VẼ TAY & MANELAU (3D <-> 2D)
   // =========================================================================
-  const [drawDoc, setDrawDoc] = useState<GeometryDoc>(() => loadInitialDrawDoc());
-  const [undoStack, setUndoStack] = useState<GeometryDoc[]>([]);
-  const [redoStack, setRedoStack] = useState<GeometryDoc[]>([]);
+  const [docHistory, setDocHistory] = useState<{ history: GeometryDoc[]; index: number }>(() => ({
+    history: [loadInitialDrawDoc()],
+    index: 0,
+  }));
+  const drawDoc = docHistory.history[docHistory.index];
+  const canUndo = docHistory.index > 0;
+  const canRedo = docHistory.index < docHistory.history.length - 1;
+  const [toolbarOpen, setToolbarOpen] = useState<boolean>(false);
+  const toolbarTouchStartXRef = useRef<number | null>(null);
   const [activeTool, setActiveTool] = useState<DrawTool>('smart');
   const [workPlane, setWorkPlane] = useState<WorkPlaneKind>('oxz');
   const [workElevation, setWorkElevation] = useState<number>(0);
@@ -244,71 +251,42 @@ export const MathIntersection3D: React.FC = () => {
   }, [drawDoc]);
 
   const commitDrawDoc = useCallback((updater: (prev: GeometryDoc) => GeometryDoc) => {
-    setDrawDoc((prev) => {
-      const next = updater(prev);
-      setUndoStack((u) => [...u.slice(-24), prev]);
-      setRedoStack([]);
-      return next;
+    setDocHistory((prevState) => {
+      const current = prevState.history[prevState.index];
+      const next = updater(current);
+      const sliced = prevState.history.slice(0, prevState.index + 1);
+      const nextHistory = [...sliced, next].slice(-50);
+      return { history: nextHistory, index: nextHistory.length - 1 };
     });
   }, []);
 
   const handleUndo = useCallback(() => {
-    setUndoStack((u) => {
-      if (u.length === 0) return u;
-      const prev = u[u.length - 1];
-      setDrawDoc((curr) => {
-        setRedoStack((r) => [...r.slice(-24), curr]);
-        return prev;
-      });
-      setSelectedVertexIds([]);
-      sound.playClick();
-      return u.slice(0, -1);
+    setDocHistory((prevState) => {
+      if (prevState.index <= 0) return prevState;
+      return { ...prevState, index: prevState.index - 1 };
     });
+    setSelectedVertexIds([]);
+    sound.playClick();
+    setDrawNotice('Đã hoàn tác (Undo).');
   }, []);
 
   const handleRedo = useCallback(() => {
-    setRedoStack((r) => {
-      if (r.length === 0) return r;
-      const next = r[r.length - 1];
-      setDrawDoc((curr) => {
-        setUndoStack((u) => [...u.slice(-24), curr]);
-        return next;
-      });
-      setSelectedVertexIds([]);
-      sound.playClick();
-      return r.slice(0, -1);
+    setDocHistory((prevState) => {
+      if (prevState.index >= prevState.history.length - 1) return prevState;
+      return { ...prevState, index: prevState.index + 1 };
     });
+    setSelectedVertexIds([]);
+    sound.playClick();
+    setDrawNotice('Đã làm lại (Redo).');
   }, []);
 
-  useEffect(() => {
-    if (subMode !== 'draw' && subMode !== 'menelaus') return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) handleRedo();
-        else handleUndo();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
-        e.preventDefault();
-        handleRedo();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        try {
-          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(drawDoc));
-          sound.playSuccess();
-          setDrawNotice('Đã lưu hình vẽ vào localStorage (Ctrl+S).');
-        } catch {
-          // ignore
-        }
-      } else if (e.key === 'Escape') {
-        setSelectedVertexIds([]);
-        setActiveTool('smart');
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [subMode, handleUndo, handleRedo, drawDoc]);
+  const handleResetDrawing = useCallback(() => {
+    commitDrawDoc(() => createPresetGeometryDoc('empty'));
+    setSelectedVertexIds([]);
+    setResetSignal((n) => n + 1);
+    sound.playReset();
+    setDrawNotice('Đã xóa hết hình vẽ và đặt lại góc nhìn.');
+  }, [commitDrawDoc]);
 
   useEffect(() => {
     if (subMode !== 'draw' && subMode !== 'menelaus') setSelectedVertexIds([]);
@@ -332,13 +310,35 @@ export const MathIntersection3D: React.FC = () => {
     [commitDrawDoc]
   );
 
+  const handleMoveStart = useCallback(() => {
+    setDocHistory((prevState) => {
+      const current = prevState.history[prevState.index];
+      const snapshot: GeometryDoc = {
+        ...current,
+        points: current.points.map((p) => ({
+          ...p,
+          def: p.def.k === 'free' ? { k: 'free', p: [...p.def.p] as V3 } : p.def,
+        })),
+      };
+      const sliced = prevState.history.slice(0, prevState.index + 1);
+      const nextHistory = [...sliced, snapshot].slice(-50);
+      return { history: nextHistory, index: nextHistory.length - 1 };
+    });
+  }, []);
+
   const handleMoveFreePoint = useCallback((id: string, coords: V3) => {
-    setDrawDoc((prev) => ({
-      ...prev,
-      points: prev.points.map((pt) =>
-        pt.id === id && pt.def.k === 'free' ? { ...pt, def: { k: 'free', p: coords } } : pt
-      ),
-    }));
+    setDocHistory((prevState) => {
+      const current = prevState.history[prevState.index];
+      const updated: GeometryDoc = {
+        ...current,
+        points: current.points.map((pt) =>
+          pt.id === id && pt.def.k === 'free' ? { ...pt, def: { k: 'free', p: coords } } : pt
+        ),
+      };
+      const nextHistory = [...prevState.history];
+      nextHistory[prevState.index] = updated;
+      return { ...prevState, history: nextHistory };
+    });
   }, []);
 
   const handleSelectVertex = useCallback(
@@ -566,6 +566,52 @@ export const MathIntersection3D: React.FC = () => {
     },
     [commitDrawDoc]
   );
+
+  // Keyboard shortcuts: Ctrl+Z / Y / S, T (toggle right toolbar), Escape, Delete/Backspace
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+
+      if (e.key.toLowerCase() === 't' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setToolbarOpen((v) => !v);
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        setToolbarOpen(false);
+        setSelectedVertexIds([]);
+        setActiveTool('smart');
+        return;
+      }
+
+      if (subMode !== 'draw' && subMode !== 'menelaus') return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        try {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(drawDoc));
+          sound.playSuccess();
+          setDrawNotice('Đã lưu hình vẽ vào localStorage (Ctrl+S).');
+        } catch {
+          // ignore
+        }
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedVertexIds.length === 1) {
+        e.preventDefault();
+        handleDeleteTarget({ kind: 'vertex', id: selectedVertexIds[0] });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [subMode, handleUndo, handleRedo, handleDeleteTarget, drawDoc, selectedVertexIds]);
 
   const handleStartRenameVertex = useCallback(
     (id: string) => {
@@ -955,6 +1001,7 @@ export const MathIntersection3D: React.FC = () => {
   const [aiParseResult, setAiParseResult] = useState<ParseResult>(() => parseGeometryText(userInputText));
   const [isAiAnalyzing, setIsAiAnalyzing] = useState<boolean>(false);
   const [aiFallbackBanner, setAiFallbackBanner] = useState<string | null>(null);
+  const [aiInputHint, setAiInputHint] = useState<string | null>(null);
   const [aiCooldownSec, setAiCooldownSec] = useState<number>(0);
 
   useEffect(() => {
@@ -976,26 +1023,34 @@ export const MathIntersection3D: React.FC = () => {
     setDrawNotice('Đã chuyển sang Vẽ tay và bảo toàn hình vẽ hiện tại.');
   }, []);
 
-  const handleRunAiParse = (clarificationsOverride?: Record<string, string>, simulateTimeout = false) => {
+  const handleRunAiParse = (
+    clarificationsOverride?: Record<string, string>,
+    simulateTimeout = false,
+    promptOverride?: string
+  ) => {
     if (aiCooldownSec > 0 && !simulateTimeout) return;
     setAiFallbackBanner(null);
+    setAiInputHint(null);
 
-    const trimmed = userInputText.trim();
-    if (simulateTimeout || trimmed.length < 5) {
+    const activePrompt = promptOverride ?? userInputText;
+    const trimmed = activePrompt.trim();
+
+    if (simulateTimeout) {
       setIsAiAnalyzing(true);
-      const timer = window.setTimeout(
-        () => {
-          triggerAiFallback();
-        },
-        simulateTimeout ? 10000 : 10000
+      window.setTimeout(() => {
+        triggerAiFallback();
+      }, 10000);
+      return;
+    }
+
+    // FIX (Lỗi 1): Short input shows an inline friendly hint without locking AI for 60s or kicking the user out
+    if (trimmed.length < 5) {
+      setAiInputHint(
+        trimmed.length === 0
+          ? 'Hãy nhập đề bài hình học trước khi phân tích (VD: Cho tứ diện ABCD có M là trung điểm AB).'
+          : `Đang nhận nội dung "${trimmed}" — hãy nhập mô tả rõ hơn (VD: Cho tứ diện ABCD có M là trung điểm AB) rồi bấm AI phân tích.`
       );
-      // Allow aborting on unmount? Handled concisely; for explicit short fallback when text is blank use 10s guard
-      if (trimmed.length < 5) {
-        window.clearTimeout(timer);
-        triggerAiFallback(
-          'Nội dung đề bài chưa đủ dữ kiện (hết hạn phân tích 10s) — đã tự chuyển sang Vẽ tay và giữ nguyên hình đã vẽ.'
-        );
-      }
+      sound.playClick();
       return;
     }
 
@@ -1010,13 +1065,15 @@ export const MathIntersection3D: React.FC = () => {
     }, 10000);
 
     try {
-      const result = parseGeometryText(userInputText, clarificationsOverride ?? answeredClarifications);
+      const result = parseGeometryText(activePrompt, clarificationsOverride ?? answeredClarifications);
       if (!settled) {
         settled = true;
         window.clearTimeout(timeoutId);
         setAiParseResult(result);
         setIsAiAnalyzing(false);
+        setAiInputHint(null);
         sound.playSuccess();
+        setDrawNotice('AI đã phân tích xong và dựng hình 3D.');
       }
     } catch {
       if (!settled) {
@@ -1351,7 +1408,7 @@ export const MathIntersection3D: React.FC = () => {
           <div className="flex items-center gap-1.5 flex-wrap">
             <button
               onClick={handleUndo}
-              disabled={undoStack.length === 0}
+              disabled={!canUndo}
               title="Hoàn tác (Ctrl+Z)"
               className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-slate-700 disabled:opacity-40 flex items-center gap-1"
             >
@@ -1360,7 +1417,7 @@ export const MathIntersection3D: React.FC = () => {
             </button>
             <button
               onClick={handleRedo}
-              disabled={redoStack.length === 0}
+              disabled={!canRedo}
               title="Làm lại (Ctrl+Y)"
               className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-slate-700 disabled:opacity-40 flex items-center gap-1"
             >
@@ -1471,9 +1528,17 @@ export const MathIntersection3D: React.FC = () => {
                 setResetSignal((n) => n + 1);
                 sound.playReset();
               }}
+              title="Đặt lại góc camera"
               className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-200 hover:bg-slate-300 text-slate-800"
             >
-              Reset
+              Reset góc
+            </button>
+            <button
+              onClick={handleResetDrawing}
+              title="Xóa toàn bộ hình đang vẽ và đặt lại góc nhìn"
+              className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-rose-100 hover:bg-rose-200 text-rose-800"
+            >
+              Xóa hết
             </button>
           </div>
         </div>
@@ -1748,13 +1813,19 @@ export const MathIntersection3D: React.FC = () => {
 
           {subMode === 'ai_parse' && (
             <div className="flex flex-col gap-3">
-              <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-slate-200 flex flex-col gap-2.5">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleRunAiParse();
+                }}
+                className="p-4 rounded-2xl bg-[#F8FAFC] border border-slate-200 flex flex-col gap-2.5"
+              >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-900 uppercase">Nhập đề bài hình học</span>
                   <button
+                    type="submit"
                     disabled={aiCooldownSec > 0 || isAiAnalyzing}
-                    onClick={() => handleRunAiParse()}
-                    className="px-3.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:bg-slate-300 disabled:text-slate-600 text-white font-bold text-xs flex items-center gap-1.5"
+                    className="px-3.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:bg-slate-300 disabled:text-slate-600 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
                     <span>
@@ -1770,23 +1841,38 @@ export const MathIntersection3D: React.FC = () => {
                 <textarea
                   rows={4}
                   value={userInputText}
-                  onChange={(e) => setUserInputText(e.target.value)}
+                  onChange={(e) => {
+                    setUserInputText(e.target.value);
+                    if (aiInputHint) setAiInputHint(null);
+                  }}
                   placeholder="Gõ đề bài: tứ diện, hình chóp, lăng trụ, hình hộp..."
                   className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs text-slate-900 font-mono resize-none focus:border-orange-500 focus:outline-none"
                 />
+
+                {aiInputHint && (
+                  <p className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                    {aiInputHint}
+                  </p>
+                )}
 
                 {/* 3 Clickable Sample Prompts */}
                 <div className="flex flex-wrap gap-1.5">
                   {AI_FALLBACK_SAMPLES.map((s) => (
                     <button
+                      type="button"
                       key={s.label}
-                      onClick={() => setUserInputText(s.prompt)}
+                      onClick={() => {
+                        setUserInputText(s.prompt);
+                        setAiInputHint(null);
+                        handleRunAiParse(undefined, false, s.prompt);
+                      }}
                       className="px-2 py-1 rounded-lg text-[11px] bg-slate-200 hover:bg-slate-300 text-slate-800 font-medium"
                     >
                       {s.label}
                     </button>
                   ))}
                   <button
+                    type="button"
                     onClick={() =>
                       triggerAiFallback(
                         'Đã đạt giới hạn chờ AI (10s) — hệ thống tự chuyển sang Vẽ tay và giữ nguyên hình vẽ hiện tại.'
@@ -1798,7 +1884,7 @@ export const MathIntersection3D: React.FC = () => {
                     Test hết hạn 10s
                   </button>
                 </div>
-              </div>
+              </form>
 
               {/* AI Tóm tắt hiểu đề trước khi vẽ */}
               <div className="p-3.5 rounded-2xl bg-[#F8FAFC] border border-slate-200 text-xs text-slate-800 space-y-1">
@@ -1956,6 +2042,7 @@ export const MathIntersection3D: React.FC = () => {
               alignPlane={alignPlane}
               onCaptureSnapshot={handleCaptureSnapshot}
               onPlacePoint={handlePlacePoint}
+              onMoveStart={handleMoveStart}
               onMoveFreePoint={handleMoveFreePoint}
               onSelectVertex={handleSelectVertex}
               onClickEdge={handleClickEdge}
@@ -1973,7 +2060,174 @@ export const MathIntersection3D: React.FC = () => {
               onDropPerp={handleDropPerp}
               onCompleteFreehandStroke={handleCompleteFreehandStroke}
               onHoverInfo={setHoverInfo}
+              onOpenToolbar={() => setToolbarOpen(true)}
+              onCloseToolbar={() => setToolbarOpen(false)}
             />
+
+            {/* Top-right Always-Visible Compact Menu Icon (40x40px, opens slide-in toolbar) */}
+            <button
+              type="button"
+              onClick={() => {
+                sound.playClick();
+                setToolbarOpen((v) => !v);
+              }}
+              aria-label="Mở thanh công cụ nhanh"
+              title="Công cụ vẽ nhanh (Chuột phải / phím T / giữ 0.5s)"
+              className={`absolute top-3 right-3 z-20 w-10 h-10 rounded-full border shadow-sm flex items-center justify-center transition ${
+                toolbarOpen
+                  ? 'bg-[#FB923C] border-orange-500 text-white'
+                  : 'bg-[#F1F5F9]/95 border-slate-300 text-slate-700 hover:bg-orange-100'
+              }`}
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+
+            {/* Hidden Slide-In Vertical Right Toolbar (60px wide, 80% height, 0.3s ease-out) */}
+            <div
+              role="toolbar"
+              aria-label="Thanh công cụ vẽ nhanh 3D"
+              aria-hidden={!toolbarOpen}
+              onTouchStart={(e) => {
+                toolbarTouchStartXRef.current = e.touches[0]?.clientX ?? null;
+              }}
+              onTouchEnd={(e) => {
+                const startX = toolbarTouchStartXRef.current;
+                const endX = e.changedTouches[0]?.clientX ?? null;
+                toolbarTouchStartXRef.current = null;
+                if (startX !== null && endX !== null && endX - startX > 35) {
+                  setToolbarOpen(false);
+                }
+              }}
+              className={`absolute right-2 top-1/2 -translate-y-1/2 z-30 w-[60px] h-[80%] max-h-[436px] rounded-2xl bg-[#F1F5F9]/95 border border-slate-300 shadow-lg flex flex-col items-center justify-between py-2 transition-transform duration-300 ease-out overflow-y-auto ${
+                toolbarOpen ? 'translate-x-0 pointer-events-auto' : 'translate-x-[140%] pointer-events-none'
+              }`}
+            >
+              {(
+                [
+                  {
+                    id: 'draw_mode',
+                    label: 'Vẽ tay',
+                    active: subMode === 'draw' && activeTool === 'smart',
+                    icon: <Pencil className="w-5 h-5" />,
+                    onClick: () => {
+                      setSubMode('draw');
+                      setActiveTool('smart');
+                      setSelectedVertexIds([]);
+                    },
+                  },
+                  {
+                    id: 'add_point',
+                    label: 'Điểm',
+                    active: subMode === 'draw' && activeTool === 'add_point',
+                    icon: <Crosshair className="w-5 h-5" />,
+                    onClick: () => {
+                      setSubMode('draw');
+                      setActiveTool('add_point');
+                      setSelectedVertexIds([]);
+                    },
+                  },
+                  {
+                    id: 'add_edge',
+                    label: 'Cạnh',
+                    active: subMode === 'draw' && activeTool === 'add_edge',
+                    icon: <Plus className="w-5 h-5" />,
+                    onClick: () => {
+                      setSubMode('draw');
+                      setActiveTool('add_edge');
+                      setSelectedVertexIds([]);
+                    },
+                  },
+                  {
+                    id: 'add_plane',
+                    label: 'Mặt',
+                    active: subMode === 'draw' && activeTool === 'add_plane',
+                    icon: <Layers className="w-5 h-5" />,
+                    onClick: () => {
+                      setSubMode('draw');
+                      setActiveTool('add_plane');
+                      setSelectedVertexIds([]);
+                    },
+                  },
+                  {
+                    id: 'move_point',
+                    label: 'Di chuyển',
+                    active: subMode === 'draw' && activeTool === 'move_point',
+                    icon: <Move className="w-5 h-5" />,
+                    onClick: () => {
+                      setSubMode('draw');
+                      setActiveTool('move_point');
+                      setSelectedVertexIds([]);
+                    },
+                  },
+                  {
+                    id: 'delete',
+                    label: 'Xóa',
+                    active: subMode === 'draw' && activeTool === 'delete',
+                    icon: <Trash2 className="w-5 h-5" />,
+                    onClick: () => {
+                      setSubMode('draw');
+                      setActiveTool('delete');
+                      setSelectedVertexIds([]);
+                    },
+                  },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  title={item.label}
+                  aria-label={item.label}
+                  onClick={() => {
+                    sound.playClick();
+                    item.onClick();
+                  }}
+                  className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition shadow-xs ${
+                    item.active
+                      ? 'bg-[#FB923C] text-white'
+                      : 'bg-white text-slate-700 hover:bg-orange-100 border border-slate-200'
+                  }`}
+                >
+                  {item.icon}
+                </button>
+              ))}
+
+              <button
+                type="button"
+                title="Hoàn tác (Undo)"
+                aria-label="Hoàn tác (Undo)"
+                disabled={!canUndo}
+                onClick={handleUndo}
+                className="w-11 h-11 rounded-full bg-white text-slate-700 hover:bg-orange-100 border border-slate-200 disabled:opacity-40 flex items-center justify-center shrink-0 transition"
+              >
+                <Undo2 className="w-5 h-5" />
+              </button>
+
+              <button
+                type="button"
+                title="Xóa hết & Reset"
+                aria-label="Xóa hết và đặt lại"
+                onClick={() => {
+                  handleResetDrawing();
+                  setToolbarOpen(false);
+                }}
+                className="w-11 h-11 rounded-full bg-white text-rose-700 hover:bg-rose-100 border border-slate-200 flex items-center justify-center shrink-0 transition"
+              >
+                <RotateCcw className="w-5 h-5" />
+              </button>
+
+              <button
+                type="button"
+                title="Lưu hình"
+                aria-label="Lưu hình"
+                onClick={() => {
+                  handleSaveLocal();
+                  setToolbarOpen(false);
+                }}
+                className="w-11 h-11 rounded-full bg-white text-slate-700 hover:bg-orange-100 border border-slate-200 flex items-center justify-center shrink-0 transition"
+              >
+                <Save className="w-5 h-5" />
+              </button>
+            </div>
 
             {/* Top-left Clean Light Status */}
             <div className="absolute top-3 left-3 flex flex-col gap-1 pointer-events-none max-w-[70%]">
@@ -1992,7 +2246,7 @@ export const MathIntersection3D: React.FC = () => {
                   e.preventDefault();
                   handleConfirmRenameVertex();
                 }}
-                className="absolute top-3 right-3 z-20 flex items-center gap-1.5 bg-white/95 border border-orange-400 rounded-xl px-2.5 py-1.5 shadow-md"
+                className="absolute top-3 right-14 z-20 flex items-center gap-1.5 bg-white/95 border border-orange-400 rounded-xl px-2.5 py-1.5 shadow-md"
               >
                 <span className="text-[11px] font-bold text-slate-700">Đổi tên {renamingVertexId} →</span>
                 <input
