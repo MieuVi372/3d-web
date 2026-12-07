@@ -459,21 +459,23 @@ export function buildTestTubeLatheProfile(): THREE.Vector2[] {
   points.push(new THREE.Vector2(outerR, 0.65));
   points.push(new THREE.Vector2(outerR, flareStartH));
 
-  points.push(new THREE.Vector2(outerR + 0.008, 1.16));
-  points.push(new THREE.Vector2(flareOuterR, 1.192));
-
-  points.push(new THREE.Vector2(flareOuterR - 0.006, totalH));
-  points.push(new THREE.Vector2(innerR + 0.015, totalH - 0.004));
-  points.push(new THREE.Vector2(innerR + 0.004, 1.17));
+  // Flared borosilicate rim with crisp 0.005 thick beveled lip
+  points.push(new THREE.Vector2(outerR + 0.007, 1.155));
+  points.push(new THREE.Vector2(flareOuterR, 1.195));
+  points.push(new THREE.Vector2(flareOuterR - 0.005, totalH));
+  points.push(new THREE.Vector2(flareOuterR - 0.012, totalH - 0.004));
+  points.push(new THREE.Vector2(innerR + 0.005, 1.175));
 
   points.push(new THREE.Vector2(innerR, flareStartH));
   points.push(new THREE.Vector2(innerR, 0.65));
   points.push(new THREE.Vector2(innerR, outerR));
 
+  // Inner bottom curve arches slightly inward like hand-blown glass
   for (let i = bottomSteps; i >= 0; i--) {
     const theta = -Math.PI / 2 + (i / bottomSteps) * (Math.PI / 2);
     const r = Math.cos(theta) * innerR;
-    const y = outerR + Math.sin(theta) * innerR;
+    const archLift = (1 - Math.cos(theta)) * 0.006;
+    const y = outerR + Math.sin(theta) * innerR + archLift;
     points.push(new THREE.Vector2(Math.max(0, r), Math.max(0.02, y)));
   }
 

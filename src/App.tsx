@@ -109,7 +109,13 @@ export default function App() {
         onToggleSound={handleToggleSound}
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 lg:px-8 py-6 pb-16 flex flex-col">
+      <main
+        className={
+          currentTab === 'chem_lab'
+            ? 'flex-1 max-w-[1600px] w-full mx-auto px-2 sm:px-4 py-2 pb-4 flex flex-col'
+            : 'flex-1 max-w-7xl w-full mx-auto px-4 lg:px-8 py-6 pb-16 flex flex-col'
+        }
+      >
         {/* TRANG CHỦ TỐI GIẢN — 4 NÚT LỚN DẪN VÀO 4 TÍNH NĂNG */}
         {currentTab === 'home' && (
           <section className="flex-1 flex flex-col items-center justify-center my-auto py-8 sm:py-12 max-w-4xl mx-auto w-full gap-8">
@@ -181,17 +187,16 @@ export default function App() {
           </section>
         )}
 
-        {/* TÍNH NĂNG 2: PHÒNG THÍ NGHIỆM HÓA */}
+        {/* TÍNH NĂNG 2: PHÒNG THÍ NGHIỆM HÓA (GỌN 3 VÙNG, KHÔNG BREADCRUMB, KHÔNG FOOTER) */}
         {currentTab === 'chem_lab' && (
-          <section className="flex flex-col gap-4 w-full">
-            <div className="flex items-center justify-between text-xs text-slate-400">
+          <section className="flex flex-col gap-2 w-full">
+            <div className="flex items-center text-xs text-slate-400">
               <button
                 onClick={() => handleSelectTab('home')}
-                className="hover:text-white transition flex items-center gap-1.5 cursor-pointer"
+                className="hover:text-white transition flex items-center gap-1 cursor-pointer"
               >
-                <span>← Về trang chủ</span>
+                <span>← Trang chủ</span>
               </button>
-              <span className="text-[#86EFAC] font-semibold">Tính năng 2: Phòng Thí Nghiệm Hóa Học 3D</span>
             </div>
             <Suspense fallback={<ModuleSkeleton />}>
               <VirtualChemistryLab />
@@ -236,7 +241,7 @@ export default function App() {
         )}
       </main>
 
-      <Footer />
+      {currentTab !== 'chem_lab' && <Footer />}
     </div>
   );
 }

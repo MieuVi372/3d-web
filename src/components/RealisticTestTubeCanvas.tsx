@@ -301,12 +301,12 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(LIQUID_LAYER_SPEC.backgroundHex);
 
-    // 2. Single Camera (360° orbit, zoom strictly clamped 2.0 - 10.0, pan disabled)
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.05, 60);
+    // 2. Single Camera (360° orbit, zoom strictly clamped 1.6 - 10.0, pan disabled — larger hero tube framing)
+    const camera = new THREE.PerspectiveCamera(38, width / height, 0.05, 60);
     let camYaw = 0.25;
-    let camPitch = 0.22;
-    let camDist = 2.95;
-    const targetLookAt = new THREE.Vector3(0, 0.08, 0);
+    let camPitch = 0.2;
+    let camDist = 2.62;
+    const targetLookAt = new THREE.Vector3(0, 0.18, 0);
 
     const updateCameraPos = () => {
       camera.position.set(
@@ -445,23 +445,79 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     testTubeGroup.position.set(0, -0.58, 0);
     masterGroup.add(testTubeGroup);
 
-    // 1. BOROSILICATE GLASS TUBE
+    // Procedural textures for borosilicate micro-scratches, liquid vertical depth gradient, and wispy sprite steam
+    const microScratchCanvas = document.createElement('canvas');
+    microScratchCanvas.width = 128;
+    microScratchCanvas.height = 128;
+    const msCtx = microScratchCanvas.getContext('2d');
+    if (msCtx) {
+      msCtx.fillStyle = '#808080';
+      msCtx.fillRect(0, 0, 128, 128);
+      msCtx.strokeStyle = 'rgba(255,255,255,0.18)';
+      msCtx.lineWidth = 0.6;
+      for (let i = 0; i < 42; i++) {
+        const y0 = Math.random() * 128;
+        msCtx.beginPath();
+        msCtx.moveTo(Math.random() * 128, y0);
+        msCtx.lineTo(Math.random() * 128, y0 + (Math.random() - 0.5) * 6);
+        msCtx.stroke();
+      }
+    }
+    const microScratchTex = new THREE.CanvasTexture(microScratchCanvas);
+    microScratchTex.wrapS = THREE.RepeatWrapping;
+    microScratchTex.wrapT = THREE.RepeatWrapping;
+
+    const gradCanvas = document.createElement('canvas');
+    gradCanvas.width = 4;
+    gradCanvas.height = 128;
+    const grCtx = gradCanvas.getContext('2d');
+    if (grCtx) {
+      const grad = grCtx.createLinearGradient(0, 0, 0, 128);
+      grad.addColorStop(0.0, '#ffffff');
+      grad.addColorStop(0.65, '#dbe3ed');
+      grad.addColorStop(1.0, '#a3b1c2');
+      grCtx.fillStyle = grad;
+      grCtx.fillRect(0, 0, 4, 128);
+    }
+    const liquidGradTex = new THREE.CanvasTexture(gradCanvas);
+    liquidGradTex.colorSpace = THREE.SRGBColorSpace;
+
+    const smokeCanvas = document.createElement('canvas');
+    smokeCanvas.width = 128;
+    smokeCanvas.height = 128;
+    const smCtx = smokeCanvas.getContext('2d');
+    if (smCtx) {
+      const rg = smCtx.createRadialGradient(64, 64, 4, 64, 64, 62);
+      rg.addColorStop(0.0, 'rgba(255, 255, 255, 0.85)');
+      rg.addColorStop(0.45, 'rgba(235, 244, 255, 0.35)');
+      rg.addColorStop(1.0, 'rgba(226, 232, 240, 0.0)');
+      smCtx.fillStyle = rg;
+      smCtx.fillRect(0, 0, 128, 128);
+    }
+    const smokeSpriteTex = new THREE.CanvasTexture(smokeCanvas);
+    smokeSpriteTex.colorSpace = THREE.SRGBColorSpace;
+
+    // 1. BOROSILICATE GLASS TUBE (transmission 0.98, ior 1.52, roughness 0.02, DoubleSide)
     const radialSegments = isMobile ? 40 : 64;
     const glassGeo = new THREE.LatheGeometry(buildTestTubeLatheProfile(), radialSegments);
     const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0xdbeafe,
-      transmission: isSoftwareGl ? 0 : 0.95,
-      thickness: 0.08,
-      roughness: 0.05,
+      color: 0xf8fcff,
+      transmission: isSoftwareGl ? 0 : 0.98,
+      thickness: 0.15,
+      roughness: 0.02,
       metalness: 0.0,
-      ior: 1.5,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.05,
+      ior: 1.52,
+      clearcoat: 0.5,
+      clearcoatRoughness: 0.02,
       reflectivity: 1.0,
-      envMapIntensity: 0.72,
+      envMapIntensity: 1.2,
+      attenuationColor: new THREE.Color(0xe0f2fe),
+      attenuationDistance: 2.0,
+      bumpMap: microScratchTex,
+      bumpScale: 0.0012,
       transparent: true,
       opacity: isSoftwareGl ? 0.055 : 1.0,
-      side: THREE.FrontSide,
+      side: isSoftwareGl ? THREE.FrontSide : THREE.DoubleSide,
       depthWrite: false,
     });
     const glassMesh = new THREE.Mesh(glassGeo, glassMat);
@@ -517,8 +573,9 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
         uniform vec3 uColor;
         void main() {
           float ndotv = clamp(abs(dot(normalize(vNormalW), normalize(vViewDirW))), 0.0, 1.0);
-          float fresnel = pow(1.0 - ndotv, 3.6);
-          gl_FragColor = vec4(uColor, fresnel * 0.65);
+          float fresnel = pow(1.0 - ndotv, 2.8);
+          vec3 dispCol = mix(uColor, vec3(0.95, 0.98, 1.0), fresnel) + vec3(0.02, 0.0, -0.02) * fresnel;
+          gl_FragColor = vec4(dispCol, fresnel * 0.72);
         }
       `,
     });
@@ -583,6 +640,7 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     // attenuationColor 40% darker, attenuationDistance 0.15, emissive 0.15
     const liquidMat = new THREE.MeshPhysicalMaterial({
       color: stateRef.current.liquidColorHex,
+      map: liquidGradTex,
       emissive: stateRef.current.liquidColorHex,
       emissiveIntensity: LIQUID_LAYER_SPEC.emissiveIntensity,
       transmission: isSoftwareGl ? 0 : LIQUID_LAYER_SPEC.mainTransmission,
@@ -787,16 +845,16 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     testTubeGroup.add(stopperMesh);
 
     // -----------------------------------------------------------------------
-    // 5. PRECIPITATE (300 particles, 4 stages: burst -> suspend -> settle -> stable)
+    // 5. PRECIPITATE (300 crystalline icosahedron grains, spin + squash bed at bottom)
     // -----------------------------------------------------------------------
     const PPT_COUNT = reducedMotion ? 150 : isMobile ? 150 : LIQUID_LAYER_SPEC.precipitateCount; // 300 desktop
-    const pptGeo = new THREE.SphereGeometry(0.0085, 6, 5);
+    const pptGeo = new THREE.IcosahedronGeometry(0.0095, 0);
     const pptMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       emissive: 0x38bdf8,
       emissiveIntensity: 0.18,
-      roughness: 0.7,
-      metalness: 0.0,
+      roughness: 0.72,
+      metalness: 0.04,
     });
     const pptInst = new THREE.InstancedMesh(pptGeo, pptMat, PPT_COUNT);
     pptInst.name = 'Precipitate';
@@ -819,22 +877,26 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
         swirlPhase: Math.random() * Math.PI * 2,
         targetY: 0.032 + floorOffset + Math.random() * 0.042,
         fallSpeed: 0.09 + Math.random() * 0.08,
-        scale: 0.72 + Math.random() * 0.65,
+        scale: 0.65 + Math.random() * 0.9, // ~0.006 - 0.015 radius grain variance
+        rotX: Math.random() * Math.PI * 2,
+        rotY: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() - 0.5) * 4.5,
       };
     });
 
     // -----------------------------------------------------------------------
-    // 6. GAS BUBBLES (80 particles rising + sinusoidal wobble + pop at meniscus)
+    // 6. GAS BUBBLES (80 oblate specular bubbles rising + expanding with lower pressure)
     // -----------------------------------------------------------------------
     const BUBBLE_COUNT = isMobile ? 45 : LIQUID_LAYER_SPEC.bubbleCount; // 80 desktop
-    const bubbleGeo = new THREE.SphereGeometry(0.012, 8, 8);
+    const bubbleGeo = new THREE.SphereGeometry(0.011, 10, 8);
     const bubbleMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       emissive: 0xffffff,
-      emissiveIntensity: 0.15,
-      roughness: 0.25,
+      emissiveIntensity: 0.22,
+      roughness: 0.08,
+      metalness: 0.15,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.88,
     });
     const bubbleInst = new THREE.InstancedMesh(bubbleGeo, bubbleMat, BUBBLE_COUNT);
     bubbleInst.name = 'Bubbles';
@@ -857,18 +919,23 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     });
 
     // -----------------------------------------------------------------------
-    // 7. FUMES (Rising White Vapor OR Sinking Heavy Cl2/NO2) + HEAT WAVE SHIMMER
+    // 7. WISPY SPRITE VAPOR & SMOKE + HEAT WAVE SHIMMER SHADER
     // -----------------------------------------------------------------------
-    const FUME_COUNT = isMobile ? 20 : 36;
-    const fumeGeo = new THREE.SphereGeometry(0.048, 8, 8);
-    const fumeMat = new THREE.MeshStandardMaterial({
+    const FUME_COUNT = isMobile ? 24 : 42;
+    const fumePosArr = new Float32Array(FUME_COUNT * 3);
+    const fumePointsGeo = new THREE.BufferGeometry();
+    fumePointsGeo.setAttribute('position', new THREE.BufferAttribute(fumePosArr, 3));
+    const fumeMat = new THREE.PointsMaterial({
+      map: smokeSpriteTex,
       color: 0xffffff,
-      roughness: 0.92,
+      size: 0.24,
+      sizeAttenuation: true,
       transparent: true,
-      opacity: 0.3,
+      opacity: 0.42,
       depthWrite: false,
+      blending: THREE.NormalBlending,
     });
-    const fumeInst = new THREE.InstancedMesh(fumeGeo, fumeMat, FUME_COUNT);
+    const fumeInst = new THREE.Points(fumePointsGeo, fumeMat);
     fumeInst.visible = false;
     fumeInst.renderOrder = 8;
     testTubeGroup.add(fumeInst);
@@ -1021,16 +1088,13 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     const handleMouseUp = (e: MouseEvent) => onPointerUp(e.clientX, e.clientY);
     const handleWheel = (e: WheelEvent) => {
       e.preventDefault();
-      camDist = Math.max(
-        LIQUID_LAYER_SPEC.zoomMin,
-        Math.min(LIQUID_LAYER_SPEC.zoomMax, camDist + e.deltaY * 0.0025)
-      );
+      camDist = Math.max(1.6, Math.min(LIQUID_LAYER_SPEC.zoomMax, camDist + e.deltaY * 0.0025));
       updateCameraPos();
     };
     const handleDoubleClick = () => {
       camYaw = 0.25;
-      camPitch = 0.22;
-      camDist = 2.95;
+      camPitch = 0.2;
+      camDist = 2.62;
       updateCameraPos();
     };
 
@@ -1175,8 +1239,11 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
       if (shakeTimerRef.current > 0) {
         shakeTimerRef.current = Math.max(0, shakeTimerRef.current - dt);
         const amp = shakeTimerRef.current;
-        testTubeGroup.rotation.z = Math.sin(t * 28) * 0.14 * amp;
-        testTubeGroup.position.x = Math.sin(t * 28) * 0.032 * amp;
+        // Parabolic shake arc so liquid sloshes realistically toward walls
+        const sx = Math.sin(t * 26) * 0.045 * amp;
+        testTubeGroup.position.x = sx;
+        testTubeGroup.position.y = -0.58 + lampState.tubeLiftY + sx * sx * 9.0;
+        testTubeGroup.rotation.z = sx * 3.2;
 
       // Shaking kicks settled precipitate back into Stage 3 (Brownian suspension)!
         if (s.hasPrecipitate && pptElapsedSec > 2.5) {
@@ -1484,11 +1551,20 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
           p.y = Math.max(p.targetY, Math.min(maxY, p.y));
 
           const stageScale = stage === 'burst' ? Math.min(1, pptElapsedSec * 3.0) : 1.0;
+          const settled = p.y <= p.targetY + 0.012 && (stage === 'settle' || stage === 'stable');
           dummy.position.set(p.x, p.y, p.z);
-          dummy.scale.setScalar(p.scale * stageScale);
+          if (!settled) {
+            dummy.rotation.set(p.rotX + t * p.rotSpeed, p.rotY + t * p.rotSpeed * 0.7, 0);
+            dummy.scale.setScalar(p.scale * stageScale);
+          } else {
+            // Squash settled icosahedron crystal slightly onto the sediment bed
+            dummy.rotation.set(p.rotX, p.rotY, 0);
+            dummy.scale.set(p.scale * 1.18, p.scale * 0.62, p.scale * 1.18);
+          }
           dummy.updateMatrix();
           pptInst.setMatrixAt(i, dummy.matrix);
         }
+        dummy.rotation.set(0, 0, 0);
         pptInst.instanceMatrix.needsUpdate = true;
       }
 
@@ -1516,26 +1592,29 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
           // Sinusoidal horizontal wobble ("lắc lư")
           const wobbleX = Math.sin(t * b.wobbleFreq + b.wobblePhase) * 0.012;
           const wobbleZ = Math.cos(t * b.wobbleFreq * 0.9 + b.wobblePhase) * 0.012;
-          // Smoothly shrink & pop as bubble reaches meniscus ("biến mất ở mặt")
+          // Oblate vertical flattening + hydrostatic pressure expansion as bubble rises toward surface
           const distToTop = topY - b.y;
           const popShrink = distToTop < 0.055 ? Math.max(0.05, distToTop / 0.055) : 1.0;
+          const pressureExpand = 0.78 + 0.52 * (b.y / topY);
+          const bs = b.scale * popShrink * pressureExpand * (isHot ? 1.12 : 1.0);
 
           dummy.position.set(b.baseX + wobbleX, b.y, b.baseZ + wobbleZ);
-          dummy.scale.setScalar(b.scale * popShrink * (isHot ? 1.12 : 1.0));
+          dummy.scale.set(bs * 1.18, bs * 0.72, bs * 1.18);
           dummy.updateMatrix();
           bubbleInst.setMatrixAt(i, dummy.matrix);
         }
         bubbleInst.instanceMatrix.needsUpdate = true;
       }
 
-      // 11. FUMES (Rising white steam/vapor OR Sinking heavy Cl2/NO2) + HEAT WAVE
+      // 11. WISPY SPRITE VAPOR / SMOKE + HEAT WAVE SHADER
       const showPopPuff = pop.burstPuff > 0.02;
       const showFumes = (!s.isStoppered && (s.hasFumes || (hasLiquid && isHot))) || showPopPuff;
       fumeInst.visible = showFumes;
       if (showFumes) {
         const sinking = !showPopPuff && s.hasFumes && s.fumeDirection === 'down';
-        fumeMat.color.setHex(showPopPuff ? 0xe2e8f0 : s.hasFumes ? s.fumeColorHex : 0xe2e8f0);
-        fumeMat.opacity = showPopPuff ? 0.45 * pop.burstPuff : s.hasFumes ? 0.38 : 0.24 * heatFactor;
+        fumeMat.color.setHex(showPopPuff ? 0xe2e8f0 : s.hasFumes ? s.fumeColorHex : 0xf1f5f9);
+        fumeMat.opacity = showPopPuff ? 0.48 * pop.burstPuff : s.hasFumes ? 0.45 : 0.3 * heatFactor;
+        const posAttr = fumePointsGeo.getAttribute('position') as THREE.BufferAttribute;
 
         for (let i = 0; i < FUME_COUNT; i++) {
           const f = fumeState[i];
@@ -1545,28 +1624,20 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
           }
 
           if (sinking) {
-            // Heavy gas (Cl2 yellow / NO2 brown) spills over lip and sinks down outside tube!
             const radialSpread = 0.165 + f.life * 0.14;
             const fy = 1.21 - f.life * 0.95;
             const fx = Math.cos(f.angle + t * 0.4) * radialSpread;
             const fz = Math.sin(f.angle + t * 0.4) * radialSpread;
-            const puffScale = 0.55 + Math.sin(f.life * Math.PI) * 1.15;
-            dummy.position.set(fx, fy, fz);
-            dummy.scale.setScalar(puffScale);
+            posAttr.setXYZ(i, fx, fy, fz);
           } else {
-            // Light vapor / white smoke rises upward from mouth
-            const fy = 1.18 + f.life * 0.72;
-            const spread = f.offsetR + f.life * 0.08;
-            const fx = Math.cos(f.angle) * spread + Math.sin(t * 2 + i) * 0.02;
-            const fz = Math.sin(f.angle) * spread + Math.cos(t * 1.8 + i) * 0.02;
-            const puffScale = 0.55 + f.life * 1.35;
-            dummy.position.set(fx, fy, fz);
-            dummy.scale.setScalar(puffScale);
+            const fy = 1.18 + f.life * 0.78;
+            const spread = f.offsetR + f.life * 0.11;
+            const fx = Math.cos(f.angle + f.life * 1.5) * spread + Math.sin(t * 2 + i) * 0.024;
+            const fz = Math.sin(f.angle + f.life * 1.5) * spread + Math.cos(t * 1.8 + i) * 0.024;
+            posAttr.setXYZ(i, fx, fy, fz);
           }
-          dummy.updateMatrix();
-          fumeInst.setMatrixAt(i, dummy.matrix);
         }
-        fumeInst.instanceMatrix.needsUpdate = true;
+        posAttr.needsUpdate = true;
       }
 
       // Shimmering heat wave above mouth when hot + shared FX pool (lamp sparks & boiling steam)
@@ -1652,8 +1723,11 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
       bubbleMat.dispose();
       pptGeo.dispose();
       pptMat.dispose();
-      fumeGeo.dispose();
+      fumePointsGeo.dispose();
       fumeMat.dispose();
+      microScratchTex.dispose();
+      liquidGradTex.dispose();
+      smokeSpriteTex.dispose();
       heatWaveGeo.dispose();
       heatWaveMat.dispose();
       causticDisc.geometry.dispose();
