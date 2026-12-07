@@ -1068,3 +1068,31 @@ test('/api/claude handler enforces POST and returns 503 fallbackSuggested withou
     if (prevKey !== undefined) process.env.ANTHROPIC_API_KEY = prevKey;
   }
 });
+
+test('Chemistry 5-effect multi-stage timelines advance monotonically across all stage thresholds', async () => {
+  const {
+    getPrecipitateStageProfile,
+    getBubbleStageProfile,
+    getColorStageProfile,
+    getExothermicStageProfile,
+    getGlowStageProfile,
+  } = await import('./testTubePhysics.ts');
+
+  assert.equal(getPrecipitateStageProfile(0.2).activeCount, 20);
+  assert.equal(getPrecipitateStageProfile(1.9).stageNum, 2);
+  assert.equal(getPrecipitateStageProfile(3.0).stageNum, 3);
+  assert.equal(getPrecipitateStageProfile(6.0).stageNum, 4);
+  assert.equal(getPrecipitateStageProfile(11.0).sedimentThickness, 0.08);
+  assert.ok(getPrecipitateStageProfile(11.0).turbidity < getPrecipitateStageProfile(1.5).turbidity);
+
+  assert.equal(getBubbleStageProfile(0.5).activeCount, 10);
+  assert.equal(getBubbleStageProfile(5.0).activeCount, 80);
+  assert.equal(getBubbleStageProfile(9.0).solidScale, 0);
+
+  assert.equal(getColorStageProfile(0.5, true).progress, 1);
+  assert.ok(getColorStageProfile(1.5, false).progress < 1);
+  assert.equal(getColorStageProfile(6.5, false).progress, 1);
+
+  assert.equal(getExothermicStageProfile(5.5, true).emissive, 0.7);
+  assert.equal(getGlowStageProfile(7.0).lightIntensity, 0.8);
+});

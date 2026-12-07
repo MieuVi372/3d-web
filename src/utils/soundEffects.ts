@@ -282,6 +282,245 @@ class SoundSynthesizer {
       // Safe fallback
     }
   }
+
+  /** Fizz stage sound: subtle (0.3s / 1.5s) or continuous strong effervescence (5s). */
+  playFizzStage(durationSec = 1.5, subtle = false) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const dur = Math.max(0.2, Math.min(5.5, durationSec));
+      const popCount = Math.round(dur * (subtle ? 10 : 18));
+      for (let i = 0; i < popCount; i++) {
+        const t = ctx.currentTime + Math.random() * dur;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        const f0 = (subtle ? 520 : 380) + Math.random() * 900;
+        osc.frequency.setValueAtTime(f0, t);
+        osc.frequency.exponentialRampToValueAtTime(f0 + 480, t + 0.035);
+        gain.gain.setValueAtTime(subtle ? 0.032 : 0.065, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.035);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.035);
+      }
+    } catch {
+      // Safe fallback
+    }
+  }
+
+  /** Settle (2s): gentle downward shimmer as precipitate rests on bottom. */
+  playSettle() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const notes = [523.25, 440, 392, 329.63];
+      notes.forEach((freq, idx) => {
+        const t = now + idx * 0.42;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.045, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.55);
+      });
+    } catch {
+      // Safe fallback
+    }
+  }
+
+  /** Ting (0.2s): bright bell ping on first bubble nucleation. */
+  playTing() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(1480, now);
+      osc.frequency.exponentialRampToValueAtTime(1760, now + 0.06);
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.2);
+    } catch {
+      // Safe fallback
+    }
+  }
+
+  /** Plop (0.2s): soft liquid droplet impact on color change onset. */
+  playPlop() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(680, now + 0.08);
+      osc.frequency.exponentialRampToValueAtTime(290, now + 0.18);
+      gain.gain.setValueAtTime(0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.2);
+    } catch {
+      // Safe fallback
+    }
+  }
+
+  /** Swirl (2.5s): bandpass noise sweep for radial dye/color diffusion. */
+  playSwirl() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const dur = 2.5;
+      const bufferSize = Math.floor(ctx.sampleRate * dur);
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(350, ctx.currentTime);
+      filter.frequency.linearRampToValueAtTime(1100, ctx.currentTime + 1.2);
+      filter.frequency.linearRampToValueAtTime(450, ctx.currentTime + dur);
+      filter.Q.setValueAtTime(4.0, ctx.currentTime);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.005, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(0.09, ctx.currentTime + 0.6);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start();
+      noise.stop(ctx.currentTime + dur);
+    } catch {
+      // Safe fallback
+    }
+  }
+
+  /** Sparkle (0.5s): bright crystalline triad shimmer on color completion. */
+  playSparkle() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      [880, 1174.66, 1567.98].forEach((freq, idx) => {
+        const t = now + idx * 0.08;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.08, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.34);
+      });
+    } catch {
+      // Safe fallback
+    }
+  }
+
+  /** Sizzle (0.5s light / 4s intense): thermal hiss for exothermic reactions. */
+  playSizzle(durationSec = 0.5, intense = false) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const dur = Math.max(0.3, Math.min(4.5, durationSec));
+      const bufferSize = Math.floor(ctx.sampleRate * dur);
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(intense ? 1800 : 2400, ctx.currentTime);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.01, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(intense ? 0.11 : 0.06, ctx.currentTime + 0.1);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+
+      noise.connect(hp);
+      hp.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start();
+      noise.stop(ctx.currentTime + dur);
+    } catch {
+      // Safe fallback
+    }
+  }
+
+  /** Boiling (2s): rapid deep bubble pops + steam hiss at thermal peak. */
+  playBoiling() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    this.playSizzle(2.0, true);
+    try {
+      for (let i = 0; i < 24; i++) {
+        const t = ctx.currentTime + Math.random() * 1.9;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        const f = 180 + Math.random() * 260;
+        osc.frequency.setValueAtTime(f, t);
+        osc.frequency.exponentialRampToValueAtTime(f * 1.8, t + 0.055);
+        gain.gain.setValueAtTime(0.07, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.055);
+      }
+    } catch {
+      // Safe fallback
+    }
+  }
+
+  /** Crackle (4s): sharp combustion/luminescence crackles. */
+  playCrackle(intense = false) {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    try {
+      const count = intense ? 30 : 18;
+      for (let i = 0; i < count; i++) {
+        const t = ctx.currentTime + Math.random() * 3.8;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(900 + Math.random() * 1600, t);
+        osc.frequency.exponentialRampToValueAtTime(140, t + 0.025);
+        gain.gain.setValueAtTime(intense ? 0.08 : 0.05, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.025);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.025);
+      }
+    } catch {
+      // Safe fallback
+    }
+  }
 }
 
 export const sound = new SoundSynthesizer();

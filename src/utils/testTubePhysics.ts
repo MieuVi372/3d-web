@@ -183,6 +183,200 @@ export function getPrecipitateStage(elapsedSec: number): PrecipitateStage {
   return 'stable';
 }
 
+export interface PrecipitateTimelineProfile {
+  stageNum: 1 | 2 | 3 | 4 | 5;
+  stageName: 'burst' | 'suspend' | 'brownian' | 'settle' | 'stable';
+  activeCount: number;
+  turbidity: number; // 0 (clear) .. 1 (cloudy)
+  sedimentThickness: number;
+  flashAlpha: number;
+}
+
+/** 5-stage precipitate lifecycle matching EduVerse FX choreography (0 -> 12s). */
+export function getPrecipitateStageProfile(elapsedSec: number): PrecipitateTimelineProfile {
+  const t = Math.max(0, elapsedSec);
+  if (t < 0.5) {
+    return {
+      stageNum: 1,
+      stageName: 'burst',
+      activeCount: 20,
+      turbidity: 0.15 + (t / 0.5) * 0.25,
+      sedimentThickness: 0.02,
+      flashAlpha: 1 - t / 0.5,
+    };
+  }
+  if (t < 2.0) {
+    const k = (t - 0.5) / 1.5;
+    return {
+      stageNum: 2,
+      stageName: 'suspend',
+      activeCount: Math.round(20 + 180 * k),
+      turbidity: 0.4 + 0.25 * k,
+      sedimentThickness: 0.03,
+      flashAlpha: 0,
+    };
+  }
+  if (t < 5.0) {
+    const k = (t - 2.0) / 3.0;
+    return {
+      stageNum: 3,
+      stageName: 'brownian',
+      activeCount: Math.round(200 + 100 * k),
+      turbidity: 0.65 - 0.1 * k,
+      sedimentThickness: 0.04,
+      flashAlpha: 0,
+    };
+  }
+  if (t < 10.0) {
+    const k = (t - 5.0) / 5.0;
+    return {
+      stageNum: 4,
+      stageName: 'settle',
+      activeCount: 300,
+      turbidity: 0.55 - 0.37 * k,
+      sedimentThickness: 0.04 + 0.04 * k,
+      flashAlpha: 0,
+    };
+  }
+  return {
+    stageNum: 5,
+    stageName: 'stable',
+    activeCount: 300,
+    turbidity: 0.05,
+    sedimentThickness: 0.08,
+    flashAlpha: 0,
+  };
+}
+
+export interface BubbleTimelineProfile {
+  stageNum: 1 | 2 | 3 | 4;
+  activeCount: number;
+  solidScale: number;
+  rateMultiplier: number;
+}
+
+/** 4-stage gas evolution lifecycle (0 -> 12s): 10 -> 80 -> peak -> taper off. */
+export function getBubbleStageProfile(elapsedSec: number): BubbleTimelineProfile {
+  const t = Math.max(0, elapsedSec);
+  if (t < 1.0) {
+    return { stageNum: 1, activeCount: 10, solidScale: 1.0, rateMultiplier: 0.85 };
+  }
+  if (t < 3.0) {
+    const k = (t - 1.0) / 2.0;
+    return {
+      stageNum: 2,
+      activeCount: Math.round(10 + 70 * k),
+      solidScale: 1.0 - 0.5 * k,
+      rateMultiplier: 1.25,
+    };
+  }
+  if (t < 8.0) {
+    const k = (t - 3.0) / 5.0;
+    return {
+      stageNum: 3,
+      activeCount: 80,
+      solidScale: Math.max(0, 0.5 - 0.5 * k),
+      rateMultiplier: 1.8,
+    };
+  }
+  const k = Math.min(1, (t - 8.0) / 4.0);
+  return {
+    stageNum: 4,
+    activeCount: Math.max(8, Math.round(80 * (1 - 0.75 * k))),
+    solidScale: 0,
+    rateMultiplier: 0.65,
+  };
+}
+
+export interface ColorTimelineProfile {
+  stageNum: 1 | 2 | 3 | 4;
+  progress: number; // 0..1 smooth lerp
+  metalCoating: number; // 0..1 for displacement
+}
+
+/** 4-stage color transition: instant (0.5s) for indicators, smooth (3-6s) for reactions. */
+export function getColorStageProfile(
+  elapsedSec: number,
+  isIndicator: boolean = false
+): ColorTimelineProfile {
+  const t = Math.max(0, elapsedSec);
+  if (isIndicator) {
+    const p = Math.min(1, t / 0.5);
+    return { stageNum: p < 1 ? 2 : 4, progress: p, metalCoating: 0 };
+  }
+  if (t < 0.5) return { stageNum: 1, progress: (t / 0.5) * 0.15, metalCoating: 0 };
+  if (t < 3.0) {
+    const k = (t - 0.5) / 2.5;
+    return { stageNum: 2, progress: 0.15 + 0.6 * k, metalCoating: k * 0.35 };
+  }
+  if (t < 6.0) {
+    const k = (t - 3.0) / 3.0;
+    return { stageNum: 3, progress: 0.75 + 0.25 * k, metalCoating: 0.35 + 0.65 * k };
+  }
+  return { stageNum: 4, progress: 1.0, metalCoating: 1.0 };
+}
+
+export interface ExothermicTimelineProfile {
+  stageNum: 1 | 2 | 3 | 4;
+  emissive: number;
+  steamFactor: number;
+  heatWaveFactor: number;
+}
+
+/** 4-stage exothermic heat timeline (0 -> 10s). */
+export function getExothermicStageProfile(
+  elapsedSec: number,
+  extreme: boolean = false
+): ExothermicTimelineProfile {
+  const t = Math.max(0, elapsedSec);
+  if (t < 1.0) return { stageNum: 1, emissive: 0.2, steamFactor: 0.2, heatWaveFactor: 0.15 };
+  if (t < 5.0) {
+    return {
+      stageNum: 2,
+      emissive: extreme ? 0.55 : 0.4,
+      steamFactor: 0.75,
+      heatWaveFactor: 0.55,
+    };
+  }
+  if (t < 7.0) {
+    return {
+      stageNum: 3,
+      emissive: extreme ? 0.7 : 0.5,
+      steamFactor: 1.0,
+      heatWaveFactor: 0.9,
+    };
+  }
+  const cool = Math.min(1, (t - 7.0) / 3.0);
+  return {
+    stageNum: 4,
+    emissive: (extreme ? 0.7 : 0.5) * (1 - 0.8 * cool),
+    steamFactor: 1.0 * (1 - 0.75 * cool),
+    heatWaveFactor: 0.9 * (1 - 0.8 * cool),
+  };
+}
+
+export interface GlowTimelineProfile {
+  stageNum: 1 | 2 | 3 | 4;
+  emissive: number;
+  lightIntensity: number;
+  smokeFactor: number;
+}
+
+/** 4-stage luminescence / combustion timeline (0 -> 15s). */
+export function getGlowStageProfile(elapsedSec: number): GlowTimelineProfile {
+  const t = Math.max(0, elapsedSec);
+  if (t < 2.0) return { stageNum: 1, emissive: 0.2, lightIntensity: 0.3, smokeFactor: 0.25 };
+  if (t < 6.0) return { stageNum: 2, emissive: 0.4, lightIntensity: 0.55, smokeFactor: 0.8 };
+  if (t < 10.0) return { stageNum: 3, emissive: 0.5, lightIntensity: 0.8, smokeFactor: 1.0 };
+  const fade = Math.min(1, (t - 10.0) / 5.0);
+  return {
+    stageNum: 4,
+    emissive: 0.5 * (1 - 0.85 * fade),
+    lightIntensity: 0.8 * (1 - 0.85 * fade),
+    smokeFactor: 1.0 * (1 - 0.85 * fade),
+  };
+}
+
 export interface StopperPressureResult {
   pressureAtm: number;
   popped: boolean;

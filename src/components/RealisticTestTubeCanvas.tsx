@@ -9,7 +9,9 @@ import {
   buildTestTubeLatheProfile,
   computeMeniscusSurfaceY,
   darkenHexColor,
-  getPrecipitateStage,
+  getPrecipitateStageProfile,
+  getBubbleStageProfile,
+  getGlowStageProfile,
 } from '../utils/testTubePhysics';
 import { isBoiling } from '../utils/labPhysics';
 import { createBench } from './lab3d/createBench';
@@ -1176,13 +1178,13 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
         testTubeGroup.rotation.z = Math.sin(t * 28) * 0.14 * amp;
         testTubeGroup.position.x = Math.sin(t * 28) * 0.032 * amp;
 
-        // Shaking kicks settled precipitate back into 'suspend' stage!
-        if (s.hasPrecipitate && pptElapsedSec > 1.2) {
-          pptElapsedSec = 0.65;
+      // Shaking kicks settled precipitate back into Stage 3 (Brownian suspension)!
+        if (s.hasPrecipitate && pptElapsedSec > 2.5) {
+          pptElapsedSec = 2.05;
           const topY = Math.max(0.22, currentFill * 0.92);
           pptState.forEach((p) => {
-            if (Math.random() < 0.1 * amp) {
-              p.y = Math.min(topY - 0.04, p.y + (0.12 + Math.random() * 0.28) * amp);
+            if (Math.random() < 0.14 * amp) {
+              p.y = Math.min(topY - 0.04, p.y + (0.14 + Math.random() * 0.3) * amp);
             }
           });
         }
@@ -1218,16 +1220,20 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
 
       // Apply 4-LAYER LIQUID MATERIALS
       // Layer 1: Main (transmission 0.5, thickness 0.4, roughness 0.25, attenuationColor -40%, emissive 0.15)
+      const pptProf = currentFill > 0.015 && s.hasPrecipitate ? getPrecipitateStageProfile(pptElapsedSec) : null;
+      const glowProf = s.isGlowing ? getGlowStageProfile(t % 15) : null;
       liquidMat.color.copy(currentLiquidColor);
       liquidMat.emissive.copy(s.isGlowing ? glowColorObj : currentLiquidColor);
       liquidMat.emissiveIntensity = s.isClearLiquid
-        ? 0.06 + glowFactor * (0.12 + glowPulse * 0.32)
-        : LIQUID_LAYER_SPEC.emissiveIntensity + glowFactor * (0.16 + glowPulse * 0.34);
+        ? 0.06 + glowFactor * ((glowProf?.emissive ?? 0.2) + glowPulse * 0.28)
+        : LIQUID_LAYER_SPEC.emissiveIntensity +
+          glowFactor * ((glowProf?.emissive ?? 0.2) + glowPulse * 0.3);
 
       attenColorObj.copy(currentLiquidColor).multiplyScalar(1 - LIQUID_LAYER_SPEC.attenuationDarken);
       liquidMat.attenuationColor.copy(attenColorObj);
       liquidMat.transmission = isSoftwareGl ? 0 : s.isClearLiquid ? 0.58 : LIQUID_LAYER_SPEC.mainTransmission;
-      liquidMat.roughness = LIQUID_LAYER_SPEC.mainRoughness;
+      // Cloudiness (turbidity) during precipitate Stage 2-3, clearing smoothly in Stage 4-5
+      liquidMat.roughness = LIQUID_LAYER_SPEC.mainRoughness + (pptProf ? pptProf.turbidity * 0.32 : 0);
       liquidMat.opacity = s.isClearLiquid
         ? isSoftwareGl
           ? 0.24
@@ -1422,39 +1428,49 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
         stopperMesh.visible = false;
       }
 
-      // 9. PRECIPITATE (300 particles, 4 stages: burst -> suspend -> settle -> stable)
+      // 9. PRECIPITATE (5-stage timeline: 20 burst -> 200 suspend -> 300 brownian -> settle -> 0.08 bed)
       const showPpt = hasLiquid && s.hasPrecipitate;
       pptInst.visible = showPpt;
       if (showPpt) {
         pptElapsedSec += dt;
-        const stage = getPrecipitateStage(pptElapsedSec);
+        const prof = getPrecipitateStageProfile(pptElapsedSec);
+        pptInst.count = Math.min(PPT_COUNT, Math.max(1, prof.activeCount));
         pptMat.color.setHex(s.precipitateColorHex);
         pptMat.emissive.setHex(s.precipitateColorHex);
-        pptMat.emissiveIntensity = s.precipitateColorHex >= 0xeeeeee ? 0.08 : 0.2;
+        pptMat.emissiveIntensity =
+          (s.precipitateColorHex >= 0xeeeeee ? 0.08 : 0.2) + prof.flashAlpha * 0.45;
 
         const maxR = liquidRadius - 0.015;
         const maxY = Math.max(0.18, totalLiquidHeight - 0.03);
+        const stage = prof.stageName;
 
-        for (let i = 0; i < PPT_COUNT; i++) {
+        for (let i = 0; i < pptInst.count; i++) {
           const p = pptState[i];
           if (stage === 'burst') {
             p.x += p.burstDirX * dt;
             p.z += p.burstDirZ * dt;
             p.y += p.burstDirY * dt;
           } else if (stage === 'suspend') {
-            p.x += Math.sin(t * 2.5 + p.swirlPhase) * 0.018 * dt;
-            p.z += Math.cos(t * 2.3 + p.swirlPhase) * 0.018 * dt;
-            p.y += Math.sin(t * 1.8 + p.swirlPhase) * 0.012 * dt;
+            p.x += Math.sin(t * 2.5 + p.swirlPhase) * 0.02 * dt;
+            p.z += Math.cos(t * 2.3 + p.swirlPhase) * 0.02 * dt;
+            p.y += Math.sin(t * 1.8 + p.swirlPhase) * 0.014 * dt;
+          } else if (stage === 'brownian') {
+            p.x += Math.sin(t * 2.1 + p.swirlPhase) * 0.014 * dt;
+            p.z += Math.cos(t * 1.9 + p.swirlPhase) * 0.014 * dt;
+            if (p.y > p.targetY + prof.sedimentThickness) {
+              p.y = Math.max(p.targetY, p.y - p.fallSpeed * 0.35 * dt);
+            }
           } else if (stage === 'settle') {
-            p.x += Math.sin(t * 2.0 + p.swirlPhase) * 0.008 * dt;
-            p.z += Math.cos(t * 1.9 + p.swirlPhase) * 0.008 * dt;
+            p.x += Math.sin(t * 1.8 + p.swirlPhase) * 0.006 * dt;
+            p.z += Math.cos(t * 1.7 + p.swirlPhase) * 0.006 * dt;
             if (p.y > p.targetY) {
-              p.y = Math.max(p.targetY, p.y - p.fallSpeed * dt);
+              p.y = Math.max(p.targetY, p.y - p.fallSpeed * 1.15 * dt);
             }
           } else {
-            // 'stable' resting compacted bed at bottom
-            if (p.y > p.targetY) {
-              p.y = Math.max(p.targetY, p.y - p.fallSpeed * 0.5 * dt);
+            // Stage 5: 'stable' compacted 0.08 sediment bed at bottom
+            const bedTop = Math.min(0.1, p.targetY + prof.sedimentThickness * 0.35);
+            if (p.y > bedTop) {
+              p.y = Math.max(p.targetY, p.y - p.fallSpeed * 0.8 * dt);
             }
           }
 
@@ -1476,18 +1492,22 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
         pptInst.instanceMatrix.needsUpdate = true;
       }
 
-      // 10. GAS BUBBLES (80 particles rising + sinusoidal wobble + vanish at meniscus)
+      // 10. GAS BUBBLES (4-stage 10 -> 80 particles rising + wobble + 2x on shake + vanish at meniscus)
       const showBubbles = hasLiquid && (s.hasBubbles || isHot);
       bubbleInst.visible = showBubbles;
       if (showBubbles) {
+        const bProf = getBubbleStageProfile(s.hasBubbles ? (pptElapsedSec || t % 12) : 4);
+        bubbleInst.count = Math.min(BUBBLE_COUNT, Math.max(4, bProf.activeCount));
         const bCol = isHot && !s.hasBubbles ? 0xffffff : s.bubbleColorHex;
         bubbleMat.color.setHex(bCol);
         bubbleMat.emissive.setHex(bCol);
         const speedMult =
-          (shakeTimerRef.current > 0 ? 2.1 : 1.0) * (isHot ? 1.3 + heatFactor * 0.8 : 1.0);
+          (shakeTimerRef.current > 0 ? 2.0 : 1.0) *
+          bProf.rateMultiplier *
+          (isHot ? 1.3 + heatFactor * 0.8 : 1.0);
         const topY = Math.max(0.16, totalLiquidHeight - 0.008);
 
-        for (let i = 0; i < BUBBLE_COUNT; i++) {
+        for (let i = 0; i < bubbleInst.count; i++) {
           const b = bubbleState[i];
           b.y += b.speed * speedMult * dt;
           if (b.y >= topY) {

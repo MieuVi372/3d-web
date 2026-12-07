@@ -238,10 +238,37 @@ export const VirtualChemistryLab: React.FC = () => {
     setActiveExcessNote(excessNote);
     setTubeTemp(Math.max(15, Math.min(100, 25 + rx.effect.tempDeltaC)));
 
-    if (rx.effect.hasBubbles || rx.effect.hasFumes) {
-      sound.playFizz();
+    // Stage-synchronized procedural audio choreography (never plays competing main sounds at once)
+    const scheduleAudio = (delayMs: number, fn: () => void) => {
+      const id = window.setTimeout(fn, delayMs);
+      queueTimersRef.current.push(id);
+    };
+
+    if (rx.effect.precipitateColorHex !== undefined) {
+      sound.playFizzStage(0.3, true); // Stage 1: light fizz
+      scheduleAudio(500, () => sound.playFizzStage(1.5, true)); // Stage 2: spread
+      scheduleAudio(5000, () => sound.playSettle()); // Stage 4: settle
+    } else if (rx.effect.hasBubbles) {
+      sound.playTing(); // Stage 1: nucleation ting
+      scheduleAudio(3000, () => {
+        sound.playFizzStage(5.0, false); // Stage 3: peak fizz + bubble
+        sound.playBubble();
+      });
     } else if (rx.effect.isGlowing) {
-      sound.playSpark();
+      sound.playWhoosh(); // Stage 1: ignition whoosh
+      scheduleAudio(2000, () => sound.playCrackle(false)); // Stage 2: crackle
+      scheduleAudio(6000, () => sound.playCrackle(true)); // Stage 3: strong crackle
+    } else if (rx.effect.tempDeltaC >= 12) {
+      sound.playSizzle(0.5, false); // Stage 1: light sizzle
+      scheduleAudio(1000, () => {
+        sound.playSizzle(4.0, true); // Stage 2: sizzle + bubble
+        sound.playBubble();
+      });
+      scheduleAudio(5000, () => sound.playBoiling()); // Stage 3: boiling peak
+    } else if (rx.effect.colorLerpSec || rx.effect.liquidColorHex !== undefined) {
+      sound.playPlop(); // Stage 1: droplet contact
+      scheduleAudio(500, () => sound.playSwirl()); // Stage 2: radial swirl
+      scheduleAudio(3000, () => sound.playSparkle()); // Stage 3: completion sparkle
     } else {
       sound.playSuccess();
     }
