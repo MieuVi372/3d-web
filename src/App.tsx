@@ -101,7 +101,11 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#0F172A] text-[#F1F5F9] flex flex-col selection:bg-[#FB923C] selection:text-slate-950 font-sans">
+    <div
+      className={`min-h-screen flex flex-col selection:bg-[#FB923C] selection:text-slate-950 font-sans ${
+        currentTab === 'chem_lab' ? 'bg-[#F8FAFC] text-slate-900' : 'bg-[#0F172A] text-[#F1F5F9]'
+      }`}
+    >
       {currentTab !== 'chem_lab' && (
         <Navbar
           currentTab={currentTab}
@@ -189,27 +193,27 @@ export default function App() {
           </section>
         )}
 
-        {/* HÓA HỌC 3D — TRỤC DỌC TỐI GIẢN */}
+        {/* HÓA HỌC 3D — PHÒNG THÍ NGHIỆM NỀN SÁNG #F8FAFC */}
         {currentTab === 'chem_lab' && (
           <section className="flex flex-col gap-2 w-full">
-            <div className="h-9 flex items-center justify-between text-xs text-slate-300">
+            <div className="h-9 flex items-center justify-between text-xs text-slate-600">
               <div className="flex items-center gap-3">
                 <button
                   onClick={() => handleSelectTab('home')}
-                  className="hover:text-white transition flex items-center gap-1 cursor-pointer"
+                  className="hover:text-slate-950 font-medium transition flex items-center gap-1 cursor-pointer"
                 >
                   <span>← Trang chủ</span>
                 </button>
-                <span className="text-slate-600">|</span>
-                <h1 className="text-[16px] font-semibold text-white tracking-tight">Hóa học</h1>
+                <span className="text-slate-300">|</span>
+                <h1 className="text-[16px] font-bold text-slate-900 tracking-tight">Hóa học</h1>
               </div>
               <button
                 onClick={handleToggleSound}
                 title={soundEnabled ? 'Tắt âm thanh phản ứng' : 'Bật âm thanh phản ứng'}
                 aria-label={soundEnabled ? 'Tắt âm thanh phản ứng' : 'Bật âm thanh phản ứng'}
-                className="w-8 h-8 rounded-lg bg-[#1E293B] hover:bg-slate-700 border border-white/10 flex items-center justify-center text-slate-300 hover:text-white cursor-pointer"
+                className="w-8 h-8 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 shadow-xs flex items-center justify-center text-slate-600 hover:text-slate-900 cursor-pointer"
               >
-                {soundEnabled ? <Volume2 className="w-4 h-4 text-[#86EFAC]" /> : <VolumeX className="w-4 h-4" />}
+                {soundEnabled ? <Volume2 className="w-4 h-4 text-emerald-600" /> : <VolumeX className="w-4 h-4" />}
               </button>
             </div>
             <Suspense fallback={<ModuleSkeleton />}>

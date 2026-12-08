@@ -13,9 +13,7 @@ import {
   scanTubeAndDecideReactions,
 } from '../utils/aiReactionEngine';
 import {
-  CHEMICAL_VISUAL_PRESETS,
   ChemicalVisualPreset,
-  STOPPER_POP_THRESHOLD_ATM,
   computeStopperPressure,
   computeTitrationColor,
   lerpHexColor,
@@ -121,21 +119,17 @@ export const VirtualChemistryLab: React.FC = () => {
   const [copiedUid, setCopiedUid] = useState<string | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState<boolean>(false);
 
-  // 3D Canvas interactive states
-  const [autoRotate, setAutoRotate] = useState<boolean>(true);
-  const [isDragOverTube, setIsDragOverTube] = useState<boolean>(false);
+  // 3D Canvas interactive states (tube starts empty & crystal-clear until user clicks a reagent)
+  const [autoRotate] = useState<boolean>(false);
   const [isPouring, setIsPouring] = useState<boolean>(false);
   const [pouringReagent, setPouringReagent] = useState<ChemicalReagent | null>(null);
-  const [pourMl, setPourMl] = useState<number>(5);
+  const [pourMl] = useState<number>(5);
   const [pourCmd, setPourCmd] = useState<PourCommand | null>(null);
   const [hoveredReagent, setHoveredReagent] = useState<HoverPreview | null>(null);
-  const [showAdvancedPanel, setShowAdvancedPanel] = useState<boolean>(false);
   const [lampOn, setLampOn] = useState<boolean>(false);
   const [tubeTemp, setTubeTemp] = useState<number>(25);
-  const [customFillLevel, setCustomFillLevel] = useState<number | null>(0.6);
-  const [activePreset, setActivePreset] = useState<ChemicalVisualPreset | null>(
-    CHEMICAL_VISUAL_PRESETS[2] // CuSO4 #0284C7 showcase on initial load
-  );
+  const [customFillLevel, setCustomFillLevel] = useState<number | null>(null);
+  const [activePreset, setActivePreset] = useState<ChemicalVisualPreset | null>(null);
   const [shakeNonce, setShakeNonce] = useState<number>(0);
   const [stirNonce, setStirNonce] = useState<number>(0);
   const [manualGlow, setManualGlow] = useState<boolean>(false);
@@ -749,7 +743,7 @@ export const VirtualChemistryLab: React.FC = () => {
     customFillLevel !== null
       ? customFillLevel
       : liquidReagents.length > 0
-      ? Math.min(0.92, Math.max(0.25, mlToFill(Math.min(18.5, totalTrackedLiquidMl))))
+      ? Math.min(0.92, Math.max(0.45, mlToFill(Math.min(18.5, totalTrackedLiquidMl))))
       : activeReaction?.effect.isGlowing
       ? 0.24
       : tubeEntries.length > 0
@@ -872,82 +866,78 @@ export const VirtualChemistryLab: React.FC = () => {
   const mercuryPct = Math.max(6, Math.min(100, ((tubeTemp + 10) / 210) * 100));
 
   return (
-    <div className="w-full flex flex-col gap-2 bg-[#0F172A]" data-testid="virtual-lab-root">
+    <div className="w-full flex flex-col gap-2.5 bg-[#F8FAFC] text-slate-900" data-testid="virtual-lab-root">
       {/* =================================================================== */}
-      {/* 0. THANH HIỂN THỊ CHẤT ĐANG CÓ TRONG ỐNG (CLICK ĐỂ BỎ RA)          */}
+      {/* 0. THANH HIỂN THỊ CHẤT ĐANG CÓ TRÊN ỐNG NGHIỆM + XÓA HẾT           */}
       {/* =================================================================== */}
       <div
         data-testid="active-contents-bar"
-        className="px-3.5 py-1.5 rounded-xl bg-[#1E293B] border border-white/10 flex items-center gap-2 overflow-x-auto min-h-[38px]"
+        className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 shadow-xs flex items-center justify-between gap-2 min-h-[42px]"
       >
-        <span className="text-[12px] font-semibold text-slate-300 shrink-0">Đang có:</span>
-        {tubeEntries.length > 0 ? (
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {tubeEntries.map((entry, idx) => {
-              const reagentMeta = REAGENTS_SHELF.find((r) => r.id === entry.id);
-              return (
-                <React.Fragment key={entry.id}>
-                  {idx > 0 && <span className="text-slate-500 text-xs select-none">•</span>}
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveReagent(entry.id)}
-                    title={`Click để bỏ ${entry.formula} ra khỏi ống`}
-                    data-testid={`active-chip-${entry.id}`}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#0F172A] hover:bg-rose-950/60 border border-white/15 hover:border-rose-400/50 text-xs font-mono font-semibold text-white transition cursor-pointer"
-                  >
-                    <span
-                      className="w-2.5 h-2.5 rounded-full border border-white/30 shrink-0"
-                      style={{ backgroundColor: reagentMeta?.colorCss ?? '#38BDF8' }}
-                    />
-                    <span>{entry.formula}</span>
-                    <X className="w-3 h-3 text-slate-400" />
-                  </button>
-                </React.Fragment>
-              );
-            })}
-          </div>
-        ) : (
-          <span className="text-xs text-slate-400 truncate">
-            {activePreset
-              ? `Mẫu hiển thị: ${activePreset.formula} — Click lọ hóa chất bên dưới để tự pha chế`
-              : 'Ống nghiệm đang trống — click lọ hoặc chọn phản ứng mẫu'}
-          </span>
-        )}
+        <div className="flex items-center gap-2 overflow-x-auto flex-1">
+          <span className="text-[13px] font-bold text-slate-700 shrink-0">Đang có:</span>
+          {tubeEntries.length > 0 ? (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {tubeEntries.map((entry, idx) => {
+                const reagentMeta = REAGENTS_SHELF.find((r) => r.id === entry.id);
+                return (
+                  <React.Fragment key={entry.id}>
+                    {idx > 0 && <span className="text-slate-400 text-xs select-none">•</span>}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveReagent(entry.id)}
+                      title={`Click để bỏ ${entry.formula} ra khỏi ống`}
+                      data-testid={`active-chip-${entry.id}`}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 hover:bg-rose-50 border border-slate-300 hover:border-rose-300 text-xs font-mono font-bold text-slate-800 transition cursor-pointer"
+                    >
+                      <span
+                        className="w-2.5 h-2.5 rounded-full border border-slate-400/50 shrink-0"
+                        style={{ backgroundColor: reagentMeta?.colorCss ?? '#0284C7' }}
+                      />
+                      <span>{entry.formula}</span>
+                      <X className="w-3 h-3 text-slate-500" />
+                    </button>
+                  </React.Fragment>
+                );
+              })}
+            </div>
+          ) : (
+            <span className="text-xs text-slate-500 truncate">
+              Chưa có chất — click nút hóa chất bên dưới để rót vào ống
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={handleClearAllWithDrain}
+          disabled={isDraining}
+          data-testid="clear-all-btn"
+          title="Rút hết chất lỏng và reset ống nghiệm về trạng thái trống"
+          className="px-3.5 py-1 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition cursor-pointer active:scale-95 disabled:opacity-50 shrink-0"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+          <span>{isDraining ? 'Đang rút...' : 'Xóa hết'}</span>
+        </button>
       </div>
 
       {/* =================================================================== */}
-      {/* 1. ỐNG NGHIỆM CHÍNH (1 TRỤC DỌC)                                    */}
+      {/* 1. ỐNG NGHIỆM 3D TRONG SUỐT (NỀN #F8FAFC, CHỈ 1 ỐNG Ở GIỮA)         */}
       {/* =================================================================== */}
-      <section
-        onDragOver={(e) => {
-          e.preventDefault();
-          setIsDragOverTube(true);
-        }}
-        onDragLeave={() => setIsDragOverTube(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setIsDragOverTube(false);
-          const reagentId = e.dataTransfer.getData('text/plain');
-          const found = REAGENTS_SHELF.find((r) => r.id === reagentId);
-          if (found) handleAddReagent(found);
-        }}
-        className={`relative w-full h-[56vh] min-h-[400px] rounded-2xl overflow-hidden border bg-[#0F172A] ${
-          isDragOverTube ? 'border-[#7DD3FC] ring-2 ring-[#7DD3FC]/40' : 'border-white/10'
-        }`}
-      >
-        {/* Pure Visual Mercury Thermometer (no numeric clutter) */}
+      <section className="relative w-full h-[56vh] min-h-[400px] rounded-2xl overflow-hidden border border-slate-200 bg-[#F8FAFC] shadow-sm">
+        {/* Pure Visual Mercury Thermometer */}
         <div
           className="absolute top-3 left-3 z-20 flex flex-col items-center pointer-events-none"
           title={`Nhiệt kế thủy ngân: ${Math.round(tubeTemp)}°C`}
           aria-label="Nhiệt kế thủy ngân"
         >
-          <div className="w-3.5 h-28 rounded-t-full bg-[#1E293B]/90 border border-white/20 p-0.5 flex flex-col justify-end relative overflow-hidden">
-            <div className="absolute inset-x-0 top-3 bottom-3 flex flex-col justify-between px-0.5 opacity-45">
-              <span className="w-1.5 h-px bg-slate-300" />
-              <span className="w-2 h-px bg-slate-300" />
-              <span className="w-1.5 h-px bg-slate-300" />
-              <span className="w-2 h-px bg-slate-300" />
-              <span className="w-1.5 h-px bg-slate-300" />
+          <div className="w-3.5 h-24 rounded-t-full bg-white/90 border border-slate-300 p-0.5 flex flex-col justify-end relative overflow-hidden shadow-xs">
+            <div className="absolute inset-x-0 top-2.5 bottom-2.5 flex flex-col justify-between px-0.5 opacity-55">
+              <span className="w-1.5 h-px bg-slate-500" />
+              <span className="w-2 h-px bg-slate-500" />
+              <span className="w-1.5 h-px bg-slate-500" />
+              <span className="w-2 h-px bg-slate-500" />
+              <span className="w-1.5 h-px bg-slate-500" />
             </div>
             <div
               className="w-full rounded-t-full transition-all duration-300"
@@ -958,31 +948,31 @@ export const VirtualChemistryLab: React.FC = () => {
             />
           </div>
           <div
-            className="w-5 h-5 -mt-1 rounded-full border border-white/25"
+            className="w-5 h-5 -mt-1 rounded-full border border-slate-300 shadow-xs"
             style={{ backgroundColor: tubeTemp >= 60 ? '#EF4444' : '#FB923C' }}
           />
         </div>
 
-        {/* Minimal Top-Right Action Strip + Small Corner "Xóa" */}
+        {/* Minimal Top-Right Action Strip */}
         <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
           <button
             type="button"
             onClick={handleShakeTube}
             title="Lắc ống nghiệm"
             aria-label="Lắc ống nghiệm"
-            className="w-8 h-8 rounded-lg bg-[#1E293B]/90 hover:bg-slate-700 text-cyan-300 border border-white/10 flex items-center justify-center cursor-pointer"
+            className="w-8 h-8 rounded-lg bg-white/90 hover:bg-slate-100 text-sky-600 border border-slate-200 shadow-xs flex items-center justify-center cursor-pointer"
           >
             <Waves className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={handleToggleLamp}
-            title="Đốt đèn cồn đun nóng"
+            title="Đun nóng bằng đèn cồn"
             aria-label="Đốt đèn cồn"
-            className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer ${
+            className={`w-8 h-8 rounded-lg border shadow-xs flex items-center justify-center cursor-pointer ${
               lampOn
-                ? 'bg-[#FB923C] text-slate-950 border-orange-400'
-                : 'bg-[#1E293B]/90 hover:bg-slate-700 text-orange-300 border-white/10'
+                ? 'bg-[#FB923C] text-white border-orange-500'
+                : 'bg-white/90 hover:bg-slate-100 text-orange-500 border-slate-200'
             }`}
           >
             <Flame className="w-4 h-4" />
@@ -992,7 +982,7 @@ export const VirtualChemistryLab: React.FC = () => {
             onClick={handleTitrationDrop}
             title="Nhỏ từng giọt"
             aria-label="Nhỏ giọt"
-            className="w-8 h-8 rounded-lg bg-[#1E293B]/90 hover:bg-slate-700 text-pink-300 border border-white/10 flex items-center justify-center cursor-pointer"
+            className="w-8 h-8 rounded-lg bg-white/90 hover:bg-slate-100 text-pink-600 border border-slate-200 shadow-xs flex items-center justify-center cursor-pointer"
           >
             <Pipette className="w-4 h-4" />
           </button>
@@ -1004,48 +994,33 @@ export const VirtualChemistryLab: React.FC = () => {
             }}
             title="Tắt/mở hiệu ứng phát sáng"
             aria-label="Phát sáng"
-            className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer ${
+            className={`w-8 h-8 rounded-lg border shadow-xs flex items-center justify-center cursor-pointer ${
               isEffectGlowing
-                ? 'bg-[#86EFAC] text-slate-950 border-emerald-400'
-                : 'bg-[#1E293B]/90 hover:bg-slate-700 text-sky-300 border-white/10'
+                ? 'bg-emerald-500 text-white border-emerald-600'
+                : 'bg-white/90 hover:bg-slate-100 text-amber-500 border-slate-200'
             }`}
           >
             <Sun className="w-4 h-4" />
           </button>
-          <button
-            type="button"
-            onClick={handleClearAllWithDrain}
-            disabled={isDraining}
-            title="Xóa chất trong ống nghiệm"
-            className="px-2.5 h-8 rounded-lg bg-[#1E293B]/90 hover:bg-rose-950/70 text-slate-200 hover:text-rose-200 border border-white/10 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
-          >
-            Xóa
-          </button>
         </div>
 
-        {showFirstTimeTooltip && !isDragOverTube && !isPouring && !popNotice && (
+        {showFirstTimeTooltip && !isPouring && !popNotice && (
           <div
             data-testid="first-time-tooltip"
-            className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 bg-[#1E293B]/90 backdrop-blur-sm border border-[#7DD3FC]/60 px-4 py-1.5 rounded-full text-xs font-medium text-sky-100 shadow-lg pointer-events-none whitespace-nowrap"
+            className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 bg-white/95 backdrop-blur-sm border border-sky-200 px-4 py-1.5 rounded-full text-xs font-medium text-slate-700 shadow-md pointer-events-none whitespace-nowrap"
           >
-            👆 Click vào lọ để thêm chất vào ống
+            👆 Click vào nút hóa chất bên dưới để rót vào ống
           </div>
         )}
 
-        {isDragOverTube && (
-          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 bg-[#1E293B]/95 border border-[#7DD3FC] px-3 py-1 rounded-lg text-[11px] font-semibold text-[#7DD3FC] pointer-events-none">
-            Thả lọ vào ống để phản ứng
-          </div>
-        )}
-
-        {isPouring && pouringReagent && !isDragOverTube && (
-          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 bg-[#1E293B] border border-[#FB923C] px-3 py-1 rounded-lg text-[11px] font-semibold text-white pointer-events-none">
+        {isPouring && pouringReagent && (
+          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 bg-white/95 border border-orange-300 px-3 py-1 rounded-full text-[11px] font-semibold text-slate-800 shadow-sm pointer-events-none">
             Đang rót {pouringReagent.id}...
           </div>
         )}
 
         {popNotice && (
-          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 bg-rose-950 border border-rose-500 px-3 py-1 rounded-lg text-[11px] font-semibold text-rose-100 pointer-events-none">
+          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 bg-rose-600 px-3 py-1 rounded-full text-[11px] font-semibold text-white shadow-sm pointer-events-none">
             {popNotice}
           </div>
         )}
@@ -1059,7 +1034,7 @@ export const VirtualChemistryLab: React.FC = () => {
           isPouring={isPouring}
           pour={pourCmd}
           hoverReagent={hoveredReagent}
-          dragOver={isDragOverTube}
+          dragOver={false}
           shakeNonce={shakeNonce}
           stirNonce={stirNonce}
           temperatureC={tubeTemp}
@@ -1071,7 +1046,7 @@ export const VirtualChemistryLab: React.FC = () => {
           hasBubbles={Boolean(activeReaction?.effect.hasBubbles)}
           bubbleColorHex={activeReaction?.effect.gasColorHex ?? 0xffffff}
           hasPrecipitate={activeReaction?.effect.kind === 'precipitate'}
-          precipitateColorHex={activeReaction?.effect.precipitateColorHex ?? 0x38bdf8}
+          precipitateColorHex={activeReaction?.effect.precipitateColorHex ?? 0x0284c7}
           hasFumes={Boolean(activeReaction?.effect.hasFumes)}
           fumeColorHex={activeReaction?.effect.fumeColorHex ?? 0xb45309}
           fumeDirection={activeReaction?.effect.fumeDirection ?? 'up'}
@@ -1099,14 +1074,14 @@ export const VirtualChemistryLab: React.FC = () => {
       </section>
 
       {/* =================================================================== */}
-      {/* 1b. AI GỢI Ý CHẤT CỘNG TÁC ("Thử thêm: [NaOH] [Fe] [BaCl2]")       */}
+      {/* 1b. AI GỢI Ý CHẤT CỘNG TÁC ("Thử thêm: [NaOH] [Fe] [CuCl2]")       */}
       {/* =================================================================== */}
       {suggestedPartners.length > 0 && (
         <div
           data-testid="ai-suggestions-bar"
-          className="px-3.5 py-1.5 rounded-xl bg-[#1E293B] border border-[#7DD3FC]/25 flex items-center gap-2 overflow-x-auto"
+          className="px-3.5 py-1.5 rounded-xl bg-white border border-sky-200 shadow-xs flex items-center gap-2 overflow-x-auto"
         >
-          <span className="text-[12px] font-semibold text-[#7DD3FC] shrink-0">Thử thêm:</span>
+          <span className="text-[12px] font-bold text-sky-700 shrink-0">Thử thêm:</span>
           <div className="flex items-center gap-1.5 flex-wrap">
             {suggestedPartners.map((partner) => (
               <button
@@ -1115,10 +1090,10 @@ export const VirtualChemistryLab: React.FC = () => {
                 onClick={() => handleAddReagent(partner)}
                 data-testid={`suggest-chip-${partner.id}`}
                 title={`Thêm ${partner.formula} (${partner.name}) để tạo phản ứng`}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0F172A] hover:bg-sky-950/70 border border-[#7DD3FC]/40 hover:border-[#7DD3FC] text-xs font-mono font-semibold text-sky-100 transition cursor-pointer active:scale-95"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-50 hover:bg-sky-100 border border-sky-200 hover:border-sky-400 text-xs font-mono font-bold text-sky-900 transition cursor-pointer active:scale-95"
               >
                 <span
-                  className="w-2 h-2 rounded-full border border-white/30 shrink-0"
+                  className="w-2.5 h-2.5 rounded-full border border-slate-400/40 shrink-0"
                   style={{ backgroundColor: partner.colorCss }}
                 />
                 <span>+ {partner.id}</span>
@@ -1129,16 +1104,16 @@ export const VirtualChemistryLab: React.FC = () => {
       )}
 
       {/* =================================================================== */}
-      {/* 2. SLIDER GỌN + NÚT "🗑 Xóa hết" RÕ RÀNG NGAY DƯỚI ỐNG NGHIỆM       */}
+      {/* 2. SLIDER MỰC NƯỚC + NHIỆT ĐỘ                                       */}
       {/* =================================================================== */}
-      <div className="px-3.5 py-2 rounded-xl bg-[#1E293B] border border-white/10 grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-3 items-center">
+      <div className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 shadow-xs grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
         <div className="flex items-center gap-2">
           <label
             htmlFor="lab-fill-slider"
-            className="text-[11px] font-semibold text-slate-200 shrink-0 w-24"
+            className="text-[11px] font-semibold text-slate-700 shrink-0 w-24"
           >
             Mực nước:{' '}
-            <span className="font-mono text-[#7DD3FC] font-bold">
+            <span className="font-mono text-sky-600 font-bold">
               {Math.round(computedFillLevel * 100)}%
             </span>
           </label>
@@ -1151,17 +1126,17 @@ export const VirtualChemistryLab: React.FC = () => {
             step={0.05}
             value={Math.max(0.1, computedFillLevel)}
             onChange={(e) => setCustomFillLevel(parseFloat(e.target.value))}
-            className="w-full accent-[#0284C7] h-1.5 bg-[#0F172A] rounded-lg cursor-pointer"
+            className="w-full accent-sky-600 h-1.5 bg-slate-200 rounded-lg cursor-pointer"
           />
         </div>
 
         <div className="flex items-center gap-2">
           <label
             htmlFor="lab-temp-slider"
-            className="text-[11px] font-semibold text-slate-200 shrink-0 w-24"
+            className="text-[11px] font-semibold text-slate-700 shrink-0 w-24"
           >
             Nhiệt độ:{' '}
-            <span className="font-mono text-[#FB923C] font-bold">{tubeTemp.toFixed(0)}°C</span>
+            <span className="font-mono text-orange-600 font-bold">{tubeTemp.toFixed(0)}°C</span>
           </label>
           <input
             id="lab-temp-slider"
@@ -1172,25 +1147,13 @@ export const VirtualChemistryLab: React.FC = () => {
             step={1}
             value={tubeTemp}
             onChange={(e) => setTubeTemp(parseInt(e.target.value, 10))}
-            className="w-full accent-[#FB923C] h-1.5 bg-[#0F172A] rounded-lg cursor-pointer"
+            className="w-full accent-orange-500 h-1.5 bg-slate-200 rounded-lg cursor-pointer"
           />
         </div>
-
-        <button
-          type="button"
-          onClick={handleClearAllWithDrain}
-          disabled={isDraining}
-          data-testid="clear-all-btn"
-          title="Rút hết chất lỏng và làm sạch ống nghiệm"
-          className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm transition cursor-pointer active:scale-95 disabled:opacity-60 shrink-0"
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-          <span>{isDraining ? 'Đang rút...' : '🗑 Xóa hết'}</span>
-        </button>
       </div>
 
       {/* =================================================================== */}
-      {/* 2b. 4 PRESET PHẢN ỨNG PHỔ BIẾN NGAY TRÊN KỆ HÓA CHẤT                */}
+      {/* 2b. 4 PRESET PHẢN ỨNG PHỔ BIẾN                                      */}
       {/* =================================================================== */}
       <div
         data-testid="preset-reactions-bar"
@@ -1202,19 +1165,19 @@ export const VirtualChemistryLab: React.FC = () => {
             type="button"
             onClick={() => handleQuickExperiment(preset.reagents)}
             data-testid={`preset-btn-${preset.id}`}
-            className="px-3 py-1.5 rounded-xl bg-[#1E293B] hover:bg-slate-700/90 border border-white/10 hover:border-[#86EFAC]/60 text-left transition cursor-pointer active:scale-[0.98] flex items-center justify-between gap-2"
+            className="px-3 py-2 rounded-xl bg-white hover:bg-sky-50 border border-slate-200 hover:border-sky-300 shadow-xs text-left transition cursor-pointer active:scale-[0.98] flex items-center justify-between gap-2"
           >
-            <span className="text-xs font-semibold text-white truncate">{preset.label}</span>
-            <span className="text-[11px] font-mono text-[#7DD3FC] shrink-0">{preset.subtitle}</span>
+            <span className="text-xs font-bold text-slate-800 truncate">{preset.label}</span>
+            <span className="text-[11px] font-mono font-semibold text-sky-600 shrink-0">{preset.subtitle}</span>
           </button>
         ))}
       </div>
 
       {/* =================================================================== */}
-      {/* 3. KỆ HÓA CHẤT NẰM NGANG DƯỚI ỐNG (CLICK TOGGLE + BADGE ✓ XANH LÁ)  */}
+      {/* 3. KỆ HÓA CHẤT HTML DƯỚI CÙNG (NÚT TRÒN CLICK ĐỂ RÓT, BỎ KÉO THẢ) */}
       {/* =================================================================== */}
-      <div className="px-2.5 py-2 rounded-xl bg-[#1E293B] border border-white/10 flex flex-col gap-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+      <div className="px-3 py-2.5 rounded-2xl bg-white border border-slate-200 shadow-xs flex flex-col gap-2">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
           {filteredReagents.map((reagent) => {
             const tracked = tubeEntries.find((e) => e.id === reagent.id);
             const hoverData: HoverPreview = {
@@ -1226,48 +1189,35 @@ export const VirtualChemistryLab: React.FC = () => {
               <button
                 key={reagent.id}
                 type="button"
-                draggable
-                onDragStart={(e) => {
-                  e.dataTransfer.setData('text/plain', reagent.id);
-                }}
                 onMouseEnter={() => setHoveredReagent(hoverData)}
                 onMouseLeave={() => setHoveredReagent(null)}
-                onTouchStart={() => setPouringReagent(reagent)}
                 onClick={() => handleToggleReagent(reagent)}
                 data-testid={`shelf-bottle-${reagent.id}`}
                 title={
                   tracked
                     ? `${reagent.formula} đang trong ống — click để bỏ ra`
-                    : `${reagent.formula} — ${reagent.name}`
+                    : `Click để rót ${reagent.formula} (${reagent.name})`
                 }
-                className={`relative shrink-0 p-1 rounded-xl border transition flex flex-col items-center gap-0.5 cursor-pointer active:scale-95 ${
+                className={`relative shrink-0 w-14 h-14 rounded-full border-2 transition flex flex-col items-center justify-center cursor-pointer active:scale-95 shadow-xs ${
                   tracked
-                    ? 'bg-emerald-950/45 border-emerald-400/80 ring-1 ring-emerald-400/40'
-                    : 'bg-[#0F172A] hover:bg-slate-800 border-white/10 hover:border-[#86EFAC]/50'
+                    ? 'border-emerald-500 ring-2 ring-emerald-200'
+                    : 'border-slate-200 hover:border-sky-400'
                 }`}
+                style={{
+                  backgroundColor: reagent.colorCss,
+                  color: reagent.textColorCss,
+                }}
               >
                 {tracked && (
                   <span
                     data-testid={`bottle-check-${reagent.id}`}
                     aria-label="Đã thêm vào ống"
-                    className="absolute -top-1 -right-1 z-20 w-4 h-4 rounded-full bg-emerald-500 text-slate-950 flex items-center justify-center shadow"
+                    className="absolute -top-1 -right-1 z-20 w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow"
                   >
                     <Check className="w-2.5 h-2.5 stroke-[3]" />
                   </span>
                 )}
-                <div className="w-11 h-11 rounded-lg relative overflow-hidden border border-white/25 bg-slate-950/80 flex items-center justify-center">
-                  <div
-                    className="absolute bottom-0 inset-x-0 h-[72%] opacity-90"
-                    style={{ backgroundColor: reagent.colorCss }}
-                  />
-                  <span
-                    className="relative z-10 font-mono font-bold text-[10px] drop-shadow"
-                    style={{ color: reagent.textColorCss }}
-                  >
-                    {reagent.id}
-                  </span>
-                </div>
-                <span className="font-mono font-semibold text-[11px] text-white leading-tight">
+                <span className="font-mono font-extrabold text-[11px] leading-none drop-shadow-xs">
                   {reagent.id}
                 </span>
               </button>
@@ -1281,14 +1231,14 @@ export const VirtualChemistryLab: React.FC = () => {
               setShowFullShelf((v) => !v);
             }}
             title={showFullShelf ? 'Thu gọn về 12 chất chuẩn' : 'Mở rộng thêm 27 hóa chất'}
-            className="shrink-0 w-11 h-[62px] rounded-xl bg-[#0F172A] hover:bg-slate-800 border border-white/10 text-[11px] font-mono text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
+            className="shrink-0 w-14 h-14 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-mono font-bold text-slate-700 flex items-center justify-center cursor-pointer"
           >
             {showFullShelf ? '12' : `+${REAGENTS_SHELF.length - 12}`}
           </button>
         </div>
 
         {showFullShelf && (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 pt-1">
             <div className="relative flex-1 max-w-xs">
               <Search className="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -1297,21 +1247,21 @@ export const VirtualChemistryLab: React.FC = () => {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Tìm hóa chất..."
                 aria-label="Tìm hóa chất trên kệ"
-                className="w-full pl-7 pr-6 py-1 rounded-lg bg-[#0F172A] border border-white/10 focus:border-[#86EFAC] focus:outline-none text-xs text-white placeholder:text-slate-500"
+                className="w-full pl-7 pr-6 py-1 rounded-lg bg-slate-50 border border-slate-300 focus:border-sky-500 focus:outline-none text-xs text-slate-800 placeholder:text-slate-400"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label="Xóa từ khóa tìm kiếm"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
                 >
                   <X className="w-3 h-3" />
                 </button>
               )}
             </div>
             {unknownChemicalNotice && (
-              <span data-testid="unknown-chemical-notice" className="text-[11px] text-sky-200">
+              <span data-testid="unknown-chemical-notice" className="text-[11px] text-sky-700">
                 {unknownChemicalNotice.message}
               </span>
             )}
@@ -1320,24 +1270,24 @@ export const VirtualChemistryLab: React.FC = () => {
       </div>
 
       {/* =================================================================== */}
-      {/* 4. SỔ TAY 1 DÒNG MỖI PHẢN ỨNG (MONO 13PX, TRẮNG TRÊN NỀN TỐI)       */}
+      {/* 4. SỔ TAY 1 DÒNG MỖI PHẢN ỨNG                                      */}
       {/* =================================================================== */}
       {(sortedNotebook.length > 0 || friendlyNotice || pendingQueueCount > 0) && (
         <div
-          className="px-3 py-2 rounded-xl bg-[#1E293B] border border-white/10 flex flex-col gap-1.5"
+          className="px-3 py-2 rounded-xl bg-white border border-slate-200 shadow-xs flex flex-col gap-1.5"
           data-testid="lab-notebook-panel"
         >
           {friendlyNotice && (
             <div
               data-testid="ai-friendly-notice"
-              className="font-mono text-[13px] text-sky-200 whitespace-nowrap overflow-x-auto"
+              className="font-mono text-[13px] text-sky-700 whitespace-nowrap overflow-x-auto"
             >
               {friendlyNotice.message}
             </div>
           )}
 
           {pendingQueueCount > 0 && (
-            <div className="font-mono text-[12px] text-amber-200">
+            <div className="font-mono text-[12px] text-amber-700">
               Đang chạy nối tiếp (+{pendingQueueCount})...
             </div>
           )}
@@ -1346,9 +1296,9 @@ export const VirtualChemistryLab: React.FC = () => {
             <div
               key={entry.uid}
               data-testid="notebook-entry-card"
-              className="px-2.5 py-1.5 rounded-lg bg-[#0F172A] border border-white/5 flex items-center justify-between gap-3"
+              className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-3"
             >
-              <div className="font-mono text-[13px] text-white whitespace-nowrap overflow-x-auto flex-1 min-w-0">
+              <div className="font-mono text-[13px] text-slate-800 whitespace-nowrap overflow-x-auto flex-1 min-w-0">
                 {entry.reaction.equation} • {entry.reaction.observations[0]}
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -1357,10 +1307,10 @@ export const VirtualChemistryLab: React.FC = () => {
                   onClick={() => handleCopyEntry(entry)}
                   aria-label={`Copy phản ứng #${entry.index}`}
                   title="Copy"
-                  className="p-1 rounded hover:bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                  className="p-1 rounded hover:bg-slate-200 text-slate-600 hover:text-slate-900 cursor-pointer"
                 >
                   {copiedUid === entry.uid ? (
-                    <Check className="w-3.5 h-3.5 text-[#86EFAC]" />
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
                   ) : (
                     <Copy className="w-3.5 h-3.5" />
                   )}
@@ -1370,7 +1320,7 @@ export const VirtualChemistryLab: React.FC = () => {
                   onClick={() => handleDeleteEntry(entry.uid)}
                   aria-label={`Xóa phản ứng #${entry.index}`}
                   title="Xóa"
-                  className="p-1 rounded hover:bg-rose-950/60 text-slate-400 hover:text-rose-300 cursor-pointer"
+                  className="p-1 rounded hover:bg-rose-100 text-slate-500 hover:text-rose-600 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
