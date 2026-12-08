@@ -301,9 +301,9 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(LIQUID_LAYER_SPEC.backgroundHex);
 
-    // 2. Single Camera (360° orbit, zoom strictly clamped 1.6 - 10.0, pan disabled — ≥70vh hero framing)
+    // 2. Single Camera (360° orbit, zoom strictly clamped 1.6 - 10.0, pan disabled — clean front-on hero framing)
     const camera = new THREE.PerspectiveCamera(36, width / height, 0.05, 60);
-    let camYaw = 0.25;
+    let camYaw = 0.04;
     let camPitch = 0.2;
     let camDist = 2.52;
     const targetLookAt = new THREE.Vector3(0, 0.16, 0);
@@ -320,13 +320,14 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
 
     // 3. Renderer
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
+      antialias: true,
       alpha: false,
+      preserveDrawingBuffer: true,
       powerPreference: 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.96;
+    renderer.toneMappingExposure = 1.2;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -342,30 +343,58 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     const roomEnv = new RoomEnvironment();
     const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
     scene.environment = envTarget.texture;
-    scene.environmentIntensity = 0.48;
+    scene.environmentIntensity = 1.5;
     roomEnv.dispose();
     pmremGenerator.dispose();
 
-    // 5. Subtle Bloom (GPU only)
+    // 4b. Soft bright blurred halo backdrop behind test tube (renderOrder 0, depthWrite false)
+    const backdropCanvas = document.createElement('canvas');
+    backdropCanvas.width = 256;
+    backdropCanvas.height = 256;
+    const bdCtx = backdropCanvas.getContext('2d');
+    if (bdCtx) {
+      const grad = bdCtx.createRadialGradient(128, 128, 12, 128, 128, 126);
+      grad.addColorStop(0.0, 'rgba(224, 242, 254, 0.92)');
+      grad.addColorStop(0.55, 'rgba(224, 242, 254, 0.42)');
+      grad.addColorStop(1.0, 'rgba(224, 242, 254, 0.0)');
+      bdCtx.fillStyle = grad;
+      bdCtx.fillRect(0, 0, 256, 256);
+    }
+    const backdropTex = new THREE.CanvasTexture(backdropCanvas);
+    backdropTex.colorSpace = THREE.SRGBColorSpace;
+    const backdropGeo = new THREE.PlaneGeometry(6, 4);
+    const backdropMat = new THREE.MeshBasicMaterial({
+      map: backdropTex,
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.3,
+      depthWrite: false,
+    });
+    const backdropMesh = new THREE.Mesh(backdropGeo, backdropMat);
+    backdropMesh.position.set(0, 0.15, -2.0);
+    backdropMesh.renderOrder = 0;
+    scene.add(backdropMesh);
+
+    // 5. Subtle Bloom (GPU only — high threshold so white rim/rack never blow out)
     let composer: EffectComposer | null = null;
     if (!isSoftwareGl) {
       composer = new EffectComposer(renderer);
       composer.addPass(new RenderPass(scene, camera));
       const bloomPass = new UnrealBloomPass(
         new THREE.Vector2(width, height),
-        0.16,
+        0.12,
         0.35,
-        0.9
+        1.35
       );
       composer.addPass(bloomPass);
     }
 
-    // 6. Lighting — Total intensity STRICTLY <= 2.0 (0.25 + 0.85 + 0.30 + 0.30 = 1.70 base, + <=0.28 glow <= 1.98)
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.25);
+    // 6. Bright Studio 5-Light Rig (Ambient 0.5 + Key 2.0 + Fill 0.8 + Rim 1.5 + Front 0.6)
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
     scene.add(ambientLight);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 0.85);
-    keyLight.position.set(3, 5, 2.5);
+    const keyLight = new THREE.DirectionalLight(0xfff8f0, 2.0);
+    keyLight.position.set(3.2, 5.2, 2.8);
     if (!isSoftwareGl) {
       keyLight.castShadow = true;
       keyLight.shadow.mapSize.set(1024, 1024);
@@ -373,13 +402,17 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     }
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xe0f2fe, 0.3);
-    fillLight.position.set(-3, 2, 1);
+    const fillLight = new THREE.DirectionalLight(0xe0f2fe, 0.8);
+    fillLight.position.set(-3.2, 2.2, 1.4);
     scene.add(fillLight);
 
-    const rimLight = new THREE.PointLight(0x7dd3fc, 0.3, 10);
-    rimLight.position.set(0, 0.4, -2);
+    const rimLight = new THREE.DirectionalLight(0xffffff, 1.5);
+    rimLight.position.set(0, 1.2, -3.0);
     scene.add(rimLight);
+
+    const frontPointLight = new THREE.PointLight(0xffffff, 0.6, 12);
+    frontPointLight.position.set(0, 0.4, 2.6);
+    scene.add(frontPointLight);
 
     // Chemiluminescence internal point light (0 when off, pulses up to 0.28 when glowing)
     const glowLight = new THREE.PointLight(stateRef.current.liquidColorHex, 0, 3.5);
@@ -526,33 +559,33 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     const smokeSpriteTex = new THREE.CanvasTexture(smokeCanvas);
     smokeSpriteTex.colorSpace = THREE.SRGBColorSpace;
 
-    // 1. BOROSILICATE GLASS TUBE (transmission 0.98, ior 1.52, roughness 0.02, DoubleSide)
+    // 1. BOROSILICATE GLASS TUBE (transmission 0.99, thickness 0.3, ior 1.52, roughness 0.02, DoubleSide)
     const radialSegments = isMobile ? 40 : 64;
     const glassGeo = new THREE.LatheGeometry(buildTestTubeLatheProfile(), radialSegments);
     const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0xf8fcff,
-      transmission: isSoftwareGl ? 0 : 0.98,
-      thickness: 0.15,
+      color: 0xffffff,
+      transmission: isSoftwareGl ? 0 : 0.99,
+      thickness: 0.3,
       roughness: 0.02,
       metalness: 0.0,
       ior: 1.52,
-      clearcoat: 0.5,
+      clearcoat: 1.0,
       clearcoatRoughness: 0.02,
       reflectivity: 1.0,
-      envMapIntensity: 1.2,
-      attenuationColor: new THREE.Color(0xe0f2fe),
-      attenuationDistance: 2.0,
+      envMapIntensity: 2.0,
+      attenuationColor: new THREE.Color(0xe8f4fd),
+      attenuationDistance: 5.0,
       bumpMap: microScratchTex,
-      bumpScale: 0.0012,
+      bumpScale: 0.001,
       transparent: true,
-      opacity: isSoftwareGl ? 0.055 : 1.0,
-      side: isSoftwareGl ? THREE.FrontSide : THREE.DoubleSide,
+      opacity: isSoftwareGl ? 0.22 : 1.0,
+      side: THREE.DoubleSide,
       depthWrite: false,
     });
     const glassMesh = new THREE.Mesh(glassGeo, glassMat);
     glassMesh.name = 'TestTubeGlass';
     glassMesh.userData.pick = 'tube';
-    glassMesh.renderOrder = 6;
+    glassMesh.renderOrder = 2;
     glassMesh.castShadow = !isSoftwareGl;
     testTubeGroup.add(glassMesh);
 
@@ -610,7 +643,7 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     });
     const fresnelGlass = new THREE.Mesh(glassGeo, fresnelMat);
     fresnelGlass.scale.set(1.003, 1.001, 1.003);
-    fresnelGlass.renderOrder = 7;
+    fresnelGlass.renderOrder = 3;
     testTubeGroup.add(fresnelGlass);
 
     // Dual Vertical Specular Reflection Streaks + Flared Mouth Lip Ring
@@ -657,33 +690,32 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     testTubeGroup.add(lipRingMesh);
 
     // -----------------------------------------------------------------------
-    // 2. 4-LAYER LIQUID SYSTEM (Main + Dense Core + Meniscus + 2 Dark Rings)
+    // 2. CLEAN 2-LAYER LIQUID SYSTEM (Liquid Body + Meniscus, renderOrder 1)
     // -----------------------------------------------------------------------
     const liquidRadius = LIQUID_LAYER_SPEC.mainRadius; // 0.123
-    const coreRadius = LIQUID_LAYER_SPEC.coreRadius; // 0.10
     const liquidGroup = new THREE.Group();
-    liquidGroup.name = 'Liquid4Layer';
+    liquidGroup.name = 'Liquid2Layer';
     testTubeGroup.add(liquidGroup);
 
-    // LAYER 1 — Main Liquid Body: transmission 0.5, thickness 0.4, roughness 0.25,
-    // attenuationColor 40% darker, attenuationDistance 0.15, emissive 0.15
+    // LAYER 1 — Main Liquid Body: glossy transparent physical liquid inside refractive glass
     const liquidMat = new THREE.MeshPhysicalMaterial({
       color: stateRef.current.liquidColorHex,
       map: liquidGradTex,
       emissive: stateRef.current.liquidColorHex,
       emissiveIntensity: LIQUID_LAYER_SPEC.emissiveIntensity,
-      transmission: isSoftwareGl ? 0 : LIQUID_LAYER_SPEC.mainTransmission,
-      thickness: LIQUID_LAYER_SPEC.mainThickness,
-      roughness: LIQUID_LAYER_SPEC.mainRoughness,
+      transmission: 0,
+      roughness: 0.1,
       metalness: 0.0,
-      ior: 1.33,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.08,
+      ior: 1.333,
       attenuationColor: new THREE.Color(
         darkenHexColor(stateRef.current.liquidColorHex, LIQUID_LAYER_SPEC.attenuationDarken)
       ),
       attenuationDistance: LIQUID_LAYER_SPEC.attenuationDistance,
       transparent: true,
-      opacity: isSoftwareGl ? 0.74 : 0.94,
-      envMapIntensity: 0.42,
+      opacity: 0.78,
+      envMapIntensity: 0.9,
       depthWrite: false,
     });
 
@@ -698,94 +730,35 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     );
     const liquidDome = new THREE.Mesh(liquidDomeGeo, liquidMat);
     liquidDome.position.set(0, 0.146, 0);
-    liquidDome.renderOrder = 3;
+    liquidDome.renderOrder = 1;
     liquidGroup.add(liquidDome);
 
     const liquidColGeo = new THREE.CylinderGeometry(liquidRadius, liquidRadius, 1.0, isMobile ? 24 : 36, 1, true);
     const liquidCol = new THREE.Mesh(liquidColGeo, liquidMat);
-    liquidCol.renderOrder = 3;
+    liquidCol.renderOrder = 1;
     liquidGroup.add(liquidCol);
 
-    // LAYER 2 — Dense Inner Core: radius 0.10, color 50% darker, opacity 0.6, roughness 0.35
-    const coreMat = new THREE.MeshStandardMaterial({
-      color: darkenHexColor(stateRef.current.liquidColorHex, LIQUID_LAYER_SPEC.coreDarken),
-      emissive: darkenHexColor(stateRef.current.liquidColorHex, LIQUID_LAYER_SPEC.coreDarken),
-      emissiveIntensity: 0.12,
-      roughness: LIQUID_LAYER_SPEC.coreRoughness,
-      metalness: 0.0,
-      transparent: true,
-      opacity: LIQUID_LAYER_SPEC.coreOpacity,
-      depthWrite: false,
-    });
-    const coreDomeGeo = new THREE.SphereGeometry(
-      coreRadius,
-      isMobile ? 20 : 28,
-      12,
-      0,
-      Math.PI * 2,
-      Math.PI / 2,
-      Math.PI / 2
-    );
-    const coreDome = new THREE.Mesh(coreDomeGeo, coreMat);
-    coreDome.position.set(0, 0.146, 0);
-    coreDome.visible = false; // Removed artificial inner core
-    coreDome.renderOrder = 1;
-    liquidGroup.add(coreDome);
-
-    const coreColGeo = new THREE.CylinderGeometry(coreRadius, coreRadius, 1.0, isMobile ? 20 : 28, 1, false);
-    const coreCol = new THREE.Mesh(coreColGeo, coreMat);
-    coreCol.visible = false; // Removed artificial inner core
-    coreCol.renderOrder = 1;
-    liquidGroup.add(coreCol);
-
-    // LAYER 3 — Concave Meniscus Top Surface: 20% darker, roughness 0.25, gentle wave
+    // LAYER 2 — Concave Meniscus Top Surface: renderOrder 1, depthWrite false
     const meniscusGeo = buildPolarMeniscusGeometry(liquidRadius, 14, isMobile ? 32 : 48);
     const meniscusMat = new THREE.MeshPhysicalMaterial({
       color: darkenHexColor(stateRef.current.liquidColorHex, LIQUID_LAYER_SPEC.meniscusDarken),
       emissive: stateRef.current.liquidColorHex,
       emissiveIntensity: LIQUID_LAYER_SPEC.emissiveIntensity,
-      transmission: isSoftwareGl ? 0 : 0.45,
-      thickness: 0.12,
-      roughness: LIQUID_LAYER_SPEC.meniscusRoughness,
+      transmission: 0,
+      roughness: 0.1,
       metalness: 0.0,
-      ior: 1.33,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.08,
+      ior: 1.333,
       transparent: true,
-      opacity: isSoftwareGl ? 0.9 : 0.95,
+      opacity: 0.86,
       side: THREE.DoubleSide,
-      envMapIntensity: 0.65,
+      envMapIntensity: 0.9,
       depthWrite: false,
     });
     const meniscusMesh = new THREE.Mesh(meniscusGeo, meniscusMat);
-    meniscusMesh.renderOrder = 4;
+    meniscusMesh.renderOrder = 1;
     liquidGroup.add(meniscusMesh);
-
-    // LAYER 4 — 2 Dark Contrast Torus Rings (Top Meniscus + Bottom Curve): 60% darker
-    const darkRingGeo = new THREE.TorusGeometry(
-      LIQUID_LAYER_SPEC.ringRadius,
-      LIQUID_LAYER_SPEC.ringTubeRadius,
-      10,
-      isMobile ? 32 : 48
-    );
-    const darkRingMat = new THREE.MeshStandardMaterial({
-      color: darkenHexColor(stateRef.current.liquidColorHex, LIQUID_LAYER_SPEC.ringDarken),
-      roughness: 0.3,
-      metalness: 0.0,
-      transparent: true,
-      opacity: 0.88,
-      depthWrite: false,
-    });
-    const topDarkRing = new THREE.Mesh(darkRingGeo, darkRingMat);
-    topDarkRing.rotation.x = Math.PI / 2;
-    topDarkRing.visible = false; // Removed artificial dark ring
-    topDarkRing.renderOrder = 5;
-    liquidGroup.add(topDarkRing);
-
-    const bottomDarkRing = new THREE.Mesh(darkRingGeo, darkRingMat);
-    bottomDarkRing.rotation.x = Math.PI / 2;
-    bottomDarkRing.position.set(0, 0.146, 0);
-    bottomDarkRing.visible = false; // Removed artificial dark ring
-    bottomDarkRing.renderOrder = 5;
-    liquidGroup.add(bottomDarkRing);
 
     // Solid metal chunk at bottom (Zn / Cu)
     const solidGeo = new THREE.DodecahedronGeometry(0.032, 0);
@@ -1058,9 +1031,7 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     const currentSolidColor = new THREE.Color(stateRef.current.solidColorHex ?? 0x94a3b8);
     const targetSolidColorObj = new THREE.Color(stateRef.current.solidColorHex ?? 0x94a3b8);
     const glowColorObj = new THREE.Color(stateRef.current.liquidColorHex);
-    const coreColorObj = new THREE.Color();
     const meniscusColorObj = new THREE.Color();
-    const ringColorObj = new THREE.Color();
     const attenColorObj = new THREE.Color();
     let currentFill = stateRef.current.fillLevel;
     let heatFactor = 0;
@@ -1366,25 +1337,17 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
 
       attenColorObj.copy(currentLiquidColor).multiplyScalar(1 - LIQUID_LAYER_SPEC.attenuationDarken);
       liquidMat.attenuationColor.copy(attenColorObj);
-      liquidMat.transmission = isSoftwareGl ? 0 : s.isClearLiquid ? 0.58 : LIQUID_LAYER_SPEC.mainTransmission;
+      liquidMat.transmission = 0;
       // Cloudiness (turbidity) during precipitate Stage 2-3, clearing smoothly in Stage 4-5
-      liquidMat.roughness = LIQUID_LAYER_SPEC.mainRoughness + (pptProf ? pptProf.turbidity * 0.32 : 0);
-      liquidMat.opacity = s.isClearLiquid
-        ? isSoftwareGl
-          ? 0.24
-          : 0.55
-        : isSoftwareGl
-        ? s.hasPrecipitate
-          ? 0.56
-          : 0.78
-        : 0.94;
+      liquidMat.roughness = 0.1 + (pptProf ? pptProf.turbidity * 0.32 : 0);
+      liquidMat.opacity = s.isClearLiquid ? 0.28 : s.hasPrecipitate ? 0.54 : 0.78;
 
       // Meniscus top surface
       meniscusColorObj.copy(currentLiquidColor).multiplyScalar(deepShade * (1 - LIQUID_LAYER_SPEC.meniscusDarken));
       meniscusMat.color.copy(meniscusColorObj);
       meniscusMat.emissive.copy(s.isGlowing ? glowColorObj : currentLiquidColor);
       meniscusMat.emissiveIntensity = LIQUID_LAYER_SPEC.emissiveIntensity + glowFactor * glowPulse * 0.28;
-      meniscusMat.opacity = s.isClearLiquid ? (isSoftwareGl ? 0.45 : 0.75) : isSoftwareGl ? 0.9 : 0.95;
+      meniscusMat.opacity = s.isClearLiquid ? 0.42 : 0.86;
 
       // Luminescence OR Alcohol Lamp internal PointLight (strictly capped <= 0.28 so total scene lights <= 1.98 <= 2.0)
       if (s.isGlowing) {
@@ -1780,6 +1743,9 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
       window.removeEventListener('touchend', handleTouchEnd);
       window.removeEventListener('resize', handleResize);
 
+      backdropGeo.dispose();
+      backdropMat.dispose();
+      backdropTex.dispose();
       glassGeo.dispose();
       glassMat.dispose();
       fresnelMat.dispose();
@@ -1792,13 +1758,8 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
       liquidDomeGeo.dispose();
       liquidColGeo.dispose();
       liquidMat.dispose();
-      coreDomeGeo.dispose();
-      coreColGeo.dispose();
-      coreMat.dispose();
       meniscusGeo.dispose();
       meniscusMat.dispose();
-      darkRingGeo.dispose();
-      darkRingMat.dispose();
       solidGeo.dispose();
       solidMat.dispose();
       pourGeo.dispose();
@@ -1845,7 +1806,7 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
   return (
     <div
       ref={mountRef}
-      className="w-full h-full min-h-[440px] cursor-grab active:cursor-grabbing select-none"
+      className="w-full h-full min-h-[400px] cursor-grab active:cursor-grabbing select-none"
       data-testid="realistic-test-tube-canvas"
     />
   );

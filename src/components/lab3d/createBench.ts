@@ -120,7 +120,7 @@ export function createBench(
   [-0.46, 0.46].forEach((sx) => {
     const sideTube = new THREE.Mesh(glassGeo, glassMat);
     sideTube.position.set(sx, -0.58, 0);
-    sideTube.renderOrder = 6;
+    sideTube.renderOrder = 2;
     rackGroup.add(sideTube);
   });
 
