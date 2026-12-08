@@ -7,7 +7,7 @@ import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { Navbar, ActiveTab } from './components/Navbar';
 import { Footer } from './components/layout/Footer';
 import { sound } from './utils/soundEffects';
-import { Bot, FlaskConical, Box, BookOpen, ArrowRight } from 'lucide-react';
+import { Bot, FlaskConical, Box, BookOpen, ArrowRight, Volume2, VolumeX } from 'lucide-react';
 
 // Lazy load heavy 3D modules for < 1.5s Home load and clean code splitting
 const loadAiSolver = () => import('./components/AiProblemSolver').then((m) => ({ default: m.AiProblemSolver }));
@@ -102,17 +102,19 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0F172A] text-[#F1F5F9] flex flex-col selection:bg-[#FB923C] selection:text-slate-950 font-sans">
-      <Navbar
-        currentTab={currentTab}
-        onSelectTab={handleSelectTab}
-        soundEnabled={soundEnabled}
-        onToggleSound={handleToggleSound}
-      />
+      {currentTab !== 'chem_lab' && (
+        <Navbar
+          currentTab={currentTab}
+          onSelectTab={handleSelectTab}
+          soundEnabled={soundEnabled}
+          onToggleSound={handleToggleSound}
+        />
+      )}
 
       <main
         className={
           currentTab === 'chem_lab'
-            ? 'flex-1 max-w-[1600px] w-full mx-auto px-2 sm:px-4 py-2 pb-4 flex flex-col'
+            ? 'flex-1 w-full max-w-6xl mx-auto px-3 py-2 flex flex-col gap-2'
             : 'flex-1 max-w-7xl w-full mx-auto px-4 lg:px-8 py-6 pb-16 flex flex-col'
         }
       >
@@ -187,15 +189,27 @@ export default function App() {
           </section>
         )}
 
-        {/* TÍNH NĂNG 2: PHÒNG THÍ NGHIỆM HÓA (GỌN 3 VÙNG, KHÔNG BREADCRUMB, KHÔNG FOOTER) */}
+        {/* HÓA HỌC 3D — TRỤC DỌC TỐI GIẢN */}
         {currentTab === 'chem_lab' && (
           <section className="flex flex-col gap-2 w-full">
-            <div className="flex items-center text-xs text-slate-400">
+            <div className="h-9 flex items-center justify-between text-xs text-slate-300">
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => handleSelectTab('home')}
+                  className="hover:text-white transition flex items-center gap-1 cursor-pointer"
+                >
+                  <span>← Trang chủ</span>
+                </button>
+                <span className="text-slate-600">|</span>
+                <h1 className="text-[16px] font-semibold text-white tracking-tight">Hóa học</h1>
+              </div>
               <button
-                onClick={() => handleSelectTab('home')}
-                className="hover:text-white transition flex items-center gap-1 cursor-pointer"
+                onClick={handleToggleSound}
+                title={soundEnabled ? 'Tắt âm thanh phản ứng' : 'Bật âm thanh phản ứng'}
+                aria-label={soundEnabled ? 'Tắt âm thanh phản ứng' : 'Bật âm thanh phản ứng'}
+                className="w-8 h-8 rounded-lg bg-[#1E293B] hover:bg-slate-700 border border-white/10 flex items-center justify-center text-slate-300 hover:text-white cursor-pointer"
               >
-                <span>← Trang chủ</span>
+                {soundEnabled ? <Volume2 className="w-4 h-4 text-[#86EFAC]" /> : <VolumeX className="w-4 h-4" />}
               </button>
             </div>
             <Suspense fallback={<ModuleSkeleton />}>

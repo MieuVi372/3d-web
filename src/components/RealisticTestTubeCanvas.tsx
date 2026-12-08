@@ -301,12 +301,12 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(LIQUID_LAYER_SPEC.backgroundHex);
 
-    // 2. Single Camera (360° orbit, zoom strictly clamped 1.6 - 10.0, pan disabled — larger hero tube framing)
-    const camera = new THREE.PerspectiveCamera(38, width / height, 0.05, 60);
+    // 2. Single Camera (360° orbit, zoom strictly clamped 1.6 - 10.0, pan disabled — ≥70vh hero framing)
+    const camera = new THREE.PerspectiveCamera(36, width / height, 0.05, 60);
     let camYaw = 0.25;
     let camPitch = 0.2;
-    let camDist = 2.62;
-    const targetLookAt = new THREE.Vector3(0, 0.18, 0);
+    let camDist = 2.52;
+    const targetLookAt = new THREE.Vector3(0, 0.16, 0);
 
     const updateCameraPos = () => {
       camera.position.set(
@@ -468,19 +468,48 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     microScratchTex.wrapT = THREE.RepeatWrapping;
 
     const gradCanvas = document.createElement('canvas');
-    gradCanvas.width = 4;
+    gradCanvas.width = 64;
     gradCanvas.height = 128;
     const grCtx = gradCanvas.getContext('2d');
     if (grCtx) {
       const grad = grCtx.createLinearGradient(0, 0, 0, 128);
       grad.addColorStop(0.0, '#ffffff');
-      grad.addColorStop(0.65, '#dbe3ed');
-      grad.addColorStop(1.0, '#a3b1c2');
+      grad.addColorStop(0.6, '#d6dee8');
+      grad.addColorStop(1.0, '#9aa8ba');
       grCtx.fillStyle = grad;
-      grCtx.fillRect(0, 0, 4, 128);
+      grCtx.fillRect(0, 0, 64, 128);
+      // Soft swirl veins visible during mixing
+      grCtx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+      grCtx.lineWidth = 3;
+      for (let i = 0; i < 6; i++) {
+        grCtx.beginPath();
+        const x0 = (i / 6) * 64;
+        grCtx.moveTo(x0, 0);
+        grCtx.bezierCurveTo(x0 + 18, 42, x0 - 16, 86, x0 + 8, 128);
+        grCtx.stroke();
+      }
     }
     const liquidGradTex = new THREE.CanvasTexture(gradCanvas);
     liquidGradTex.colorSpace = THREE.SRGBColorSpace;
+    liquidGradTex.wrapS = THREE.RepeatWrapping;
+    liquidGradTex.wrapT = THREE.ClampToEdgeWrapping;
+
+    const bumpCanvas = document.createElement('canvas');
+    bumpCanvas.width = 64;
+    bumpCanvas.height = 64;
+    const bpCtx = bumpCanvas.getContext('2d');
+    if (bpCtx) {
+      bpCtx.fillStyle = '#808080';
+      bpCtx.fillRect(0, 0, 64, 64);
+      for (let i = 0; i < 240; i++) {
+        const shade = Math.floor(80 + Math.random() * 140);
+        bpCtx.fillStyle = `rgb(${shade},${shade},${shade})`;
+        bpCtx.fillRect(Math.random() * 64, Math.random() * 64, 2, 2);
+      }
+    }
+    const sedimentBumpTex = new THREE.CanvasTexture(bumpCanvas);
+    sedimentBumpTex.wrapS = THREE.RepeatWrapping;
+    sedimentBumpTex.wrapT = THREE.RepeatWrapping;
 
     const smokeCanvas = document.createElement('canvas');
     smokeCanvas.width = 128;
@@ -699,11 +728,13 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     );
     const coreDome = new THREE.Mesh(coreDomeGeo, coreMat);
     coreDome.position.set(0, 0.146, 0);
+    coreDome.visible = false; // Removed artificial inner core
     coreDome.renderOrder = 1;
     liquidGroup.add(coreDome);
 
     const coreColGeo = new THREE.CylinderGeometry(coreRadius, coreRadius, 1.0, isMobile ? 20 : 28, 1, false);
     const coreCol = new THREE.Mesh(coreColGeo, coreMat);
+    coreCol.visible = false; // Removed artificial inner core
     coreCol.renderOrder = 1;
     liquidGroup.add(coreCol);
 
@@ -745,12 +776,14 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     });
     const topDarkRing = new THREE.Mesh(darkRingGeo, darkRingMat);
     topDarkRing.rotation.x = Math.PI / 2;
+    topDarkRing.visible = false; // Removed artificial dark ring
     topDarkRing.renderOrder = 5;
     liquidGroup.add(topDarkRing);
 
     const bottomDarkRing = new THREE.Mesh(darkRingGeo, darkRingMat);
     bottomDarkRing.rotation.x = Math.PI / 2;
     bottomDarkRing.position.set(0, 0.146, 0);
+    bottomDarkRing.visible = false; // Removed artificial dark ring
     bottomDarkRing.renderOrder = 5;
     liquidGroup.add(bottomDarkRing);
 
@@ -845,15 +878,17 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     testTubeGroup.add(stopperMesh);
 
     // -----------------------------------------------------------------------
-    // 5. PRECIPITATE (300 crystalline icosahedron grains, spin + squash bed at bottom)
+    // 5. PRECIPITATE (300 crystalline icosahedron grains 0.008-0.02, bump map, 20% squash)
     // -----------------------------------------------------------------------
     const PPT_COUNT = reducedMotion ? 150 : isMobile ? 150 : LIQUID_LAYER_SPEC.precipitateCount; // 300 desktop
-    const pptGeo = new THREE.IcosahedronGeometry(0.0095, 0);
+    const pptGeo = new THREE.IcosahedronGeometry(0.012, 0);
     const pptMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       emissive: 0x38bdf8,
       emissiveIntensity: 0.18,
-      roughness: 0.72,
+      bumpMap: sedimentBumpTex,
+      bumpScale: 0.004,
+      roughness: 0.78,
       metalness: 0.04,
     });
     const pptInst = new THREE.InstancedMesh(pptGeo, pptMat, PPT_COUNT);
@@ -877,7 +912,7 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
         swirlPhase: Math.random() * Math.PI * 2,
         targetY: 0.032 + floorOffset + Math.random() * 0.042,
         fallSpeed: 0.09 + Math.random() * 0.08,
-        scale: 0.65 + Math.random() * 0.9, // ~0.006 - 0.015 radius grain variance
+        scale: 0.67 + Math.random() * 0.98, // ~0.008 - 0.020 radius grain variance
         rotX: Math.random() * Math.PI * 2,
         rotY: Math.random() * Math.PI * 2,
         rotSpeed: (Math.random() - 0.5) * 4.5,
@@ -885,24 +920,48 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     });
 
     // -----------------------------------------------------------------------
-    // 6. GAS BUBBLES (80 oblate specular bubbles rising + expanding with lower pressure)
+    // 6. GAS BUBBLES (80 oblate specular bubbles + 3-5 splash droplets on burst)
     // -----------------------------------------------------------------------
     const BUBBLE_COUNT = isMobile ? 45 : LIQUID_LAYER_SPEC.bubbleCount; // 80 desktop
     const bubbleGeo = new THREE.SphereGeometry(0.011, 10, 8);
     const bubbleMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       emissive: 0xffffff,
-      emissiveIntensity: 0.22,
-      roughness: 0.08,
-      metalness: 0.15,
+      emissiveIntensity: 0.25,
+      roughness: 0.05,
+      metalness: 0.2,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.9,
     });
     const bubbleInst = new THREE.InstancedMesh(bubbleGeo, bubbleMat, BUBBLE_COUNT);
     bubbleInst.name = 'Bubbles';
     bubbleInst.visible = false;
     bubbleInst.renderOrder = 4;
     testTubeGroup.add(bubbleInst);
+
+    const SPLASH_COUNT = 28;
+    const splashGeo = new THREE.SphereGeometry(0.0045, 6, 6);
+    const splashMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    const splashInst = new THREE.InstancedMesh(splashGeo, splashMat, SPLASH_COUNT);
+    splashInst.visible = false;
+    splashInst.renderOrder = 5;
+    testTubeGroup.add(splashInst);
+
+    const splashState = Array.from({ length: SPLASH_COUNT }, () => ({
+      active: false,
+      x: 0,
+      y: 0,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      life: 0,
+    }));
 
     const bubbleState = Array.from({ length: BUBBLE_COUNT }, () => {
       const ang = Math.random() * Math.PI * 2;
@@ -1094,7 +1153,7 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
     const handleDoubleClick = () => {
       camYaw = 0.25;
       camPitch = 0.2;
-      camDist = 2.62;
+      camDist = 2.52;
       updateCameraPos();
     };
 
@@ -1285,16 +1344,25 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
       targetLiquidColorObj.setHex(s.liquidColorHex);
       currentLiquidColor.lerp(targetLiquidColorObj, Math.min(1, dt * lerpRate));
 
-      // Apply 4-LAYER LIQUID MATERIALS
-      // Layer 1: Main (transmission 0.5, thickness 0.4, roughness 0.25, attenuationColor -40%, emissive 0.15)
+      // Apply clean physical liquid material (colors deepened 20%, swirls during mixing)
       const pptProf = currentFill > 0.015 && s.hasPrecipitate ? getPrecipitateStageProfile(pptElapsedSec) : null;
       const glowProf = s.isGlowing ? getGlowStageProfile(t % 15) : null;
-      liquidMat.color.copy(currentLiquidColor);
+      const deepShade = s.isClearLiquid ? 1.0 : 0.8; // 20% richer hue
+      liquidMat.color.copy(currentLiquidColor).multiplyScalar(deepShade);
       liquidMat.emissive.copy(s.isGlowing ? glowColorObj : currentLiquidColor);
       liquidMat.emissiveIntensity = s.isClearLiquid
         ? 0.06 + glowFactor * ((glowProf?.emissive ?? 0.2) + glowPulse * 0.28)
         : LIQUID_LAYER_SPEC.emissiveIntensity +
           glowFactor * ((glowProf?.emissive ?? 0.2) + glowPulse * 0.3);
+
+      const dr = currentLiquidColor.r - targetLiquidColorObj.r;
+      const dg = currentLiquidColor.g - targetLiquidColorObj.g;
+      const db = currentLiquidColor.b - targetLiquidColorObj.b;
+      const isMixingNow =
+        s.isPouring || shakeTimerRef.current > 0.05 || dr * dr + dg * dg + db * db > 0.002;
+      if (isMixingNow) {
+        liquidGradTex.offset.x = (liquidGradTex.offset.x + dt * 0.25) % 1;
+      }
 
       attenColorObj.copy(currentLiquidColor).multiplyScalar(1 - LIQUID_LAYER_SPEC.attenuationDarken);
       liquidMat.attenuationColor.copy(attenColorObj);
@@ -1307,32 +1375,16 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
           : 0.55
         : isSoftwareGl
         ? s.hasPrecipitate
-          ? 0.52
-          : 0.72
+          ? 0.56
+          : 0.78
         : 0.94;
 
-      // Layer 2: Dense Inner Core (radius 0.10, 50% darker, opacity 0.6)
-      coreColorObj.copy(currentLiquidColor).multiplyScalar(1 - LIQUID_LAYER_SPEC.coreDarken);
-      coreMat.color.copy(coreColorObj);
-      coreMat.emissive.copy(s.isGlowing ? glowColorObj : coreColorObj);
-      coreMat.emissiveIntensity = 0.12 + glowFactor * (0.15 + glowPulse * 0.35);
-      coreMat.opacity = s.isClearLiquid
-        ? 0.2
-        : s.hasPrecipitate
-        ? 0.38
-        : LIQUID_LAYER_SPEC.coreOpacity;
-
-      // Layer 3: Meniscus top surface (20% darker, roughness 0.25)
-      meniscusColorObj.copy(currentLiquidColor).multiplyScalar(1 - LIQUID_LAYER_SPEC.meniscusDarken);
+      // Meniscus top surface
+      meniscusColorObj.copy(currentLiquidColor).multiplyScalar(deepShade * (1 - LIQUID_LAYER_SPEC.meniscusDarken));
       meniscusMat.color.copy(meniscusColorObj);
       meniscusMat.emissive.copy(s.isGlowing ? glowColorObj : currentLiquidColor);
       meniscusMat.emissiveIntensity = LIQUID_LAYER_SPEC.emissiveIntensity + glowFactor * glowPulse * 0.28;
       meniscusMat.opacity = s.isClearLiquid ? (isSoftwareGl ? 0.45 : 0.75) : isSoftwareGl ? 0.9 : 0.95;
-
-      // Layer 4: 2 Dark Contrast Rings (60% darker)
-      ringColorObj.copy(currentLiquidColor).multiplyScalar(1 - LIQUID_LAYER_SPEC.ringDarken);
-      darkRingMat.color.copy(ringColorObj);
-      darkRingMat.opacity = s.isClearLiquid ? 0.48 : 0.88;
 
       // Luminescence OR Alcohol Lamp internal PointLight (strictly capped <= 0.28 so total scene lights <= 1.98 <= 2.0)
       if (s.isGlowing) {
@@ -1385,13 +1437,7 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
         liquidCol.scale.set(1, colHeight, 1);
         liquidCol.position.set(0, 0.146 + colHeight * 0.5, 0);
 
-        const coreH = Math.max(0.004, colHeight - 0.015);
-        coreCol.visible = totalLiquidHeight > 0.16;
-        coreCol.scale.set(1, coreH, 1);
-        coreCol.position.set(0, 0.146 + coreH * 0.5, 0);
-
         meniscusMesh.position.set(0, meniscusBaseY, 0);
-        topDarkRing.position.set(0, meniscusBaseY + 0.011, 0);
 
         const posAttr = meniscusGeo.getAttribute('position') as THREE.BufferAttribute;
         for (let i = 0; i < posAttr.count; i++) {
@@ -1557,9 +1603,9 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
             dummy.rotation.set(p.rotX + t * p.rotSpeed, p.rotY + t * p.rotSpeed * 0.7, 0);
             dummy.scale.setScalar(p.scale * stageScale);
           } else {
-            // Squash settled icosahedron crystal slightly onto the sediment bed
+            // Squash settled icosahedron crystal by 20% vertically onto the sediment bed
             dummy.rotation.set(p.rotX, p.rotY, 0);
-            dummy.scale.set(p.scale * 1.18, p.scale * 0.62, p.scale * 1.18);
+            dummy.scale.set(p.scale * 1.1, p.scale * 0.8, p.scale * 1.1);
           }
           dummy.updateMatrix();
           pptInst.setMatrixAt(i, dummy.matrix);
@@ -1585,13 +1631,30 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
 
         for (let i = 0; i < bubbleInst.count; i++) {
           const b = bubbleState[i];
-          b.y += b.speed * speedMult * dt;
-          if (b.y >= topY) {
-            b.y = 0.04 + Math.random() * 0.06;
-          }
-          // Sinusoidal horizontal wobble ("lắc lư")
           const wobbleX = Math.sin(t * b.wobbleFreq + b.wobblePhase) * 0.012;
           const wobbleZ = Math.cos(t * b.wobbleFreq * 0.9 + b.wobblePhase) * 0.012;
+          b.y += b.speed * speedMult * dt;
+          if (b.y >= topY) {
+            // Spawn 3-4 tiny splash droplets at the meniscus burst point
+            let spawned = 0;
+            for (let sIdx = 0; sIdx < SPLASH_COUNT && spawned < 3; sIdx++) {
+              const sp = splashState[sIdx];
+              if (!sp.active) {
+                const ang = Math.random() * Math.PI * 2;
+                const spd = 0.06 + Math.random() * 0.09;
+                sp.active = true;
+                sp.x = b.baseX + wobbleX;
+                sp.y = topY + 0.008;
+                sp.z = b.baseZ + wobbleZ;
+                sp.vx = Math.cos(ang) * spd;
+                sp.vy = 0.22 + Math.random() * 0.16;
+                sp.vz = Math.sin(ang) * spd;
+                sp.life = 0.26;
+                spawned++;
+              }
+            }
+            b.y = 0.04 + Math.random() * 0.06;
+          }
           // Oblate vertical flattening + hydrostatic pressure expansion as bubble rises toward surface
           const distToTop = topY - b.y;
           const popShrink = distToTop < 0.055 ? Math.max(0.05, distToTop / 0.055) : 1.0;
@@ -1605,6 +1668,35 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
         }
         bubbleInst.instanceMatrix.needsUpdate = true;
       }
+
+      // 10b. Bubble pop micro splash droplets
+      let anySplash = false;
+      for (let i = 0; i < SPLASH_COUNT; i++) {
+        const sp = splashState[i];
+        if (!sp.active) {
+          dummy.scale.setScalar(0);
+          dummy.updateMatrix();
+          splashInst.setMatrixAt(i, dummy.matrix);
+          continue;
+        }
+        anySplash = true;
+        sp.life -= dt;
+        sp.vy -= 1.8 * dt;
+        sp.x += sp.vx * dt;
+        sp.y += sp.vy * dt;
+        sp.z += sp.vz * dt;
+        if (sp.life <= 0) {
+          sp.active = false;
+          dummy.scale.setScalar(0);
+        } else {
+          dummy.position.set(sp.x, sp.y, sp.z);
+          dummy.scale.setScalar(Math.min(1, sp.life / 0.26));
+        }
+        dummy.updateMatrix();
+        splashInst.setMatrixAt(i, dummy.matrix);
+      }
+      splashInst.visible = anySplash;
+      if (anySplash) splashInst.instanceMatrix.needsUpdate = true;
 
       // 11. WISPY SPRITE VAPOR / SMOKE + HEAT WAVE SHADER
       const showPopPuff = pop.burstPuff > 0.02;
@@ -1721,12 +1813,15 @@ export const RealisticTestTubeCanvas: React.FC<RealisticTestTubeProps> = (props)
       stopperMat.dispose();
       bubbleGeo.dispose();
       bubbleMat.dispose();
+      splashGeo.dispose();
+      splashMat.dispose();
       pptGeo.dispose();
       pptMat.dispose();
       fumePointsGeo.dispose();
       fumeMat.dispose();
       microScratchTex.dispose();
       liquidGradTex.dispose();
+      sedimentBumpTex.dispose();
       smokeSpriteTex.dispose();
       heatWaveGeo.dispose();
       heatWaveMat.dispose();

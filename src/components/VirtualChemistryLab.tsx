@@ -34,14 +34,12 @@ import type { HoverPreview, PourCommand } from './lab3d/createBottle';
 import { sound } from '../utils/soundEffects';
 import confetti from 'canvas-confetti';
 import {
-  Thermometer,
   Trash2,
   Waves,
   Pipette,
   Search,
   Copy,
   Check,
-  Camera,
   X,
   Flame,
   Sun,
@@ -752,451 +750,384 @@ export const VirtualChemistryLab: React.FC = () => {
   const mercuryPct = Math.max(6, Math.min(100, ((tubeTemp + 10) / 210) * 100));
 
   return (
-    <div className="w-full bg-[#0F172A]" data-testid="virtual-lab-root">
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(172px,15%)_minmax(0,60%)_minmax(240px,25%)] gap-3 items-stretch">
-        {/* =================================================================== */}
-        {/* 1. KỆ HÓA CHẤT SIÊU GỌN (15% — 12 LỌ 40x40px, GRID 2 CỘT)           */}
-        {/* =================================================================== */}
-        <aside className="bg-[#1E293B] p-2.5 rounded-2xl border border-white/10 flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-1 pb-1.5 border-b border-white/10">
-            <span className="text-[11px] font-bold text-[#86EFAC] uppercase tracking-wide">
-              Kệ hóa chất
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                sound.playClick();
-                setShowFullShelf((v) => !v);
+    <div className="w-full flex flex-col gap-2 bg-[#0F172A]" data-testid="virtual-lab-root">
+      {/* =================================================================== */}
+      {/* 1. ỐNG NGHIỆM CHÍNH (1 TRỤC DỌC, ≥ 70% CHIỀU CAO MÀN HÌNH)          */}
+      {/* =================================================================== */}
+      <section
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDragOverTube(true);
+        }}
+        onDragLeave={() => setIsDragOverTube(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setIsDragOverTube(false);
+          const reagentId = e.dataTransfer.getData('text/plain');
+          const found = REAGENTS_SHELF.find((r) => r.id === reagentId);
+          if (found) handleAddReagent(found);
+        }}
+        className={`relative w-full h-[70vh] min-h-[500px] rounded-2xl overflow-hidden border bg-[#0F172A] ${
+          isDragOverTube ? 'border-[#7DD3FC] ring-2 ring-[#7DD3FC]/40' : 'border-white/10'
+        }`}
+      >
+        {/* Pure Visual Mercury Thermometer (no numeric clutter) */}
+        <div
+          className="absolute top-3 left-3 z-20 flex flex-col items-center pointer-events-none"
+          title={`Nhiệt kế thủy ngân: ${Math.round(tubeTemp)}°C`}
+          aria-label="Nhiệt kế thủy ngân"
+        >
+          <div className="w-3.5 h-28 rounded-t-full bg-[#1E293B]/90 border border-white/20 p-0.5 flex flex-col justify-end relative overflow-hidden">
+            <div className="absolute inset-x-0 top-3 bottom-3 flex flex-col justify-between px-0.5 opacity-45">
+              <span className="w-1.5 h-px bg-slate-300" />
+              <span className="w-2 h-px bg-slate-300" />
+              <span className="w-1.5 h-px bg-slate-300" />
+              <span className="w-2 h-px bg-slate-300" />
+              <span className="w-1.5 h-px bg-slate-300" />
+            </div>
+            <div
+              className="w-full rounded-t-full transition-all duration-300"
+              style={{
+                height: `${mercuryPct}%`,
+                backgroundColor: tubeTemp >= 60 ? '#EF4444' : '#FB923C',
               }}
-              title="Chuyển 12 chất chuẩn / toàn bộ 39 hóa chất"
-              className="px-1.5 py-0.5 rounded-md bg-[#0F172A] border border-white/10 text-[10px] font-mono text-slate-300 hover:text-white cursor-pointer"
-            >
-              {showFullShelf ? '12 chuẩn' : `+${REAGENTS_SHELF.length - 12}`}
-            </button>
+            />
           </div>
+          <div
+            className="w-5 h-5 -mt-1 rounded-full border border-white/25"
+            style={{ backgroundColor: tubeTemp >= 60 ? '#EF4444' : '#FB923C' }}
+          />
+        </div>
 
-          {showFullShelf && (
-            <div className="relative">
-              <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+        {/* Minimal Top-Right Action Strip + Small Corner "Xóa" */}
+        <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleShakeTube}
+            title="Lắc ống nghiệm"
+            aria-label="Lắc ống nghiệm"
+            className="w-8 h-8 rounded-lg bg-[#1E293B]/90 hover:bg-slate-700 text-cyan-300 border border-white/10 flex items-center justify-center cursor-pointer"
+          >
+            <Waves className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={handleToggleLamp}
+            title="Đốt đèn cồn đun nóng"
+            aria-label="Đốt đèn cồn"
+            className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer ${
+              lampOn
+                ? 'bg-[#FB923C] text-slate-950 border-orange-400'
+                : 'bg-[#1E293B]/90 hover:bg-slate-700 text-orange-300 border-white/10'
+            }`}
+          >
+            <Flame className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={handleTitrationDrop}
+            title="Nhỏ từng giọt"
+            aria-label="Nhỏ giọt"
+            className="w-8 h-8 rounded-lg bg-[#1E293B]/90 hover:bg-slate-700 text-pink-300 border border-white/10 flex items-center justify-center cursor-pointer"
+          >
+            <Pipette className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              sound.playClick();
+              setManualGlow((g) => !g);
+            }}
+            title="Tắt/mở hiệu ứng phát sáng"
+            aria-label="Phát sáng"
+            className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer ${
+              isEffectGlowing
+                ? 'bg-[#86EFAC] text-slate-950 border-emerald-400'
+                : 'bg-[#1E293B]/90 hover:bg-slate-700 text-sky-300 border-white/10'
+            }`}
+          >
+            <Sun className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={handleResetTube}
+            title="Xóa chất trong ống nghiệm"
+            className="px-2.5 h-8 rounded-lg bg-[#1E293B]/90 hover:bg-rose-950/70 text-slate-200 hover:text-rose-200 border border-white/10 text-[11px] font-semibold cursor-pointer"
+          >
+            Xóa
+          </button>
+        </div>
+
+        {isDragOverTube && (
+          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 bg-[#1E293B]/95 border border-[#7DD3FC] px-3 py-1 rounded-lg text-[11px] font-semibold text-[#7DD3FC] pointer-events-none">
+            Thả lọ vào ống để phản ứng
+          </div>
+        )}
+
+        {isPouring && pouringReagent && !isDragOverTube && (
+          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 bg-[#1E293B] border border-[#FB923C] px-3 py-1 rounded-lg text-[11px] font-semibold text-white pointer-events-none">
+            Đang rót {pouringReagent.id}...
+          </div>
+        )}
+
+        {popNotice && (
+          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 bg-rose-950 border border-rose-500 px-3 py-1 rounded-lg text-[11px] font-semibold text-rose-100 pointer-events-none">
+            {popNotice}
+          </div>
+        )}
+
+        <RealisticTestTubeCanvas
+          fillLevel={computedFillLevel}
+          liquidColorHex={computedColorHex}
+          isClearLiquid={isClearSolution}
+          colorLerpSec={activeReaction?.effect.colorLerpSec ?? 0.5}
+          pourColorHex={pouringReagent?.colorHex ?? computedColorHex}
+          isPouring={isPouring}
+          pour={pourCmd}
+          hoverReagent={hoveredReagent}
+          dragOver={isDragOverTube}
+          shakeNonce={shakeNonce}
+          stirNonce={stirNonce}
+          temperatureC={tubeTemp}
+          isHeating={lampOn || (tubeTemp >= 60 && (liquidReagents.length > 0 || tubeEntries.length === 0))}
+          lampOn={lampOn}
+          isGlowing={isEffectGlowing}
+          glowColorHex={activeReaction?.effect.glowColorHex ?? null}
+          glowPulseHz={activeReaction?.effect.glowPulseHz ?? 1.0}
+          hasBubbles={Boolean(activeReaction?.effect.hasBubbles)}
+          bubbleColorHex={activeReaction?.effect.gasColorHex ?? 0xffffff}
+          hasPrecipitate={activeReaction?.effect.kind === 'precipitate'}
+          precipitateColorHex={activeReaction?.effect.precipitateColorHex ?? 0x38bdf8}
+          hasFumes={Boolean(activeReaction?.effect.hasFumes)}
+          fumeColorHex={activeReaction?.effect.fumeColorHex ?? 0xb45309}
+          fumeDirection={activeReaction?.effect.fumeDirection ?? 'up'}
+          solidColorHex={solidReagent?.colorHex ?? null}
+          solidDissolve={Boolean(activeReaction?.effect.solidDissolve)}
+          solidCoatColorHex={activeReaction?.effect.solidCoatColorHex ?? null}
+          dropNonce={dropNonce}
+          dropColorHex={titrationTargetHex}
+          showDropper={showDropper}
+          isStoppered={isStoppered}
+          pressureAtm={pressureAtm}
+          stopperPopNonce={stopperPopNonce}
+          autoRotate={autoRotate}
+          onPourImpact={(nonce) => commitPour(nonce)}
+          onPick={(part) => {
+            if (part === 'lamp') handleToggleLamp();
+            else if (part === 'stopper') handleToggleStopper();
+            else handleShakeTube();
+          }}
+          onTubeClick={handleShakeTube}
+          onRegisterCapture={(fn) => {
+            captureCanvasRef.current = fn;
+          }}
+        />
+      </section>
+
+      {/* =================================================================== */}
+      {/* 2. SLIDER GỌN NGAY DƯỚI ỐNG NGHIỆM (1 HÀNG)                         */}
+      {/* =================================================================== */}
+      <div className="px-3.5 py-1.5 rounded-xl bg-[#1E293B] border border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+        <div className="flex items-center gap-2">
+          <label
+            htmlFor="lab-fill-slider"
+            className="text-[11px] font-semibold text-slate-200 shrink-0 w-24"
+          >
+            Mực nước:{' '}
+            <span className="font-mono text-[#7DD3FC] font-bold">
+              {Math.round(computedFillLevel * 100)}%
+            </span>
+          </label>
+          <input
+            id="lab-fill-slider"
+            type="range"
+            aria-label="Mực chất lỏng"
+            min={0.1}
+            max={0.9}
+            step={0.05}
+            value={Math.max(0.1, computedFillLevel)}
+            onChange={(e) => setCustomFillLevel(parseFloat(e.target.value))}
+            className="w-full accent-[#0284C7] h-1.5 bg-[#0F172A] rounded-lg cursor-pointer"
+          />
+        </div>
+
+        <div className="flex items-center gap-2">
+          <label
+            htmlFor="lab-temp-slider"
+            className="text-[11px] font-semibold text-slate-200 shrink-0 w-24"
+          >
+            Nhiệt độ:{' '}
+            <span className="font-mono text-[#FB923C] font-bold">{tubeTemp.toFixed(0)}°C</span>
+          </label>
+          <input
+            id="lab-temp-slider"
+            type="range"
+            aria-label="Nhiệt độ ống nghiệm"
+            min={-10}
+            max={200}
+            step={1}
+            value={tubeTemp}
+            onChange={(e) => setTubeTemp(parseInt(e.target.value, 10))}
+            className="w-full accent-[#FB923C] h-1.5 bg-[#0F172A] rounded-lg cursor-pointer"
+          />
+        </div>
+      </div>
+
+      {/* =================================================================== */}
+      {/* 3. KỆ HÓA CHẤT NẰM NGANG DƯỚI ỐNG (12 LỌ 44px CHỈ ICON + TÊN NGẮN) */}
+      {/* =================================================================== */}
+      <div className="px-2.5 py-2 rounded-xl bg-[#1E293B] border border-white/10 flex flex-col gap-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {filteredReagents.map((reagent) => {
+            const tracked = tubeEntries.find((e) => e.id === reagent.id);
+            const hoverData: HoverPreview = {
+              colorHex: reagent.colorHex,
+              formula: reagent.formula,
+              state: mapPhysicalState(reagent),
+            };
+            return (
+              <button
+                key={reagent.id}
+                type="button"
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData('text/plain', reagent.id);
+                }}
+                onMouseEnter={() => setHoveredReagent(hoverData)}
+                onMouseLeave={() => setHoveredReagent(null)}
+                onTouchStart={() => setPouringReagent(reagent)}
+                onClick={() => handleAddReagent(reagent)}
+                title={`${reagent.formula} — ${reagent.name}`}
+                className={`shrink-0 p-1 rounded-xl border transition flex flex-col items-center gap-0.5 cursor-pointer active:scale-95 ${
+                  tracked
+                    ? 'bg-emerald-950/40 border-[#86EFAC]/70'
+                    : 'bg-[#0F172A] hover:bg-slate-800 border-white/10 hover:border-[#86EFAC]/50'
+                }`}
+              >
+                <div className="w-11 h-11 rounded-lg relative overflow-hidden border border-white/25 bg-slate-950/80 flex items-center justify-center">
+                  <div
+                    className="absolute bottom-0 inset-x-0 h-[72%] opacity-90"
+                    style={{ backgroundColor: reagent.colorCss }}
+                  />
+                  <span
+                    className="relative z-10 font-mono font-bold text-[10px] drop-shadow"
+                    style={{ color: reagent.textColorCss }}
+                  >
+                    {reagent.id}
+                  </span>
+                </div>
+                <span className="font-mono font-semibold text-[11px] text-white leading-tight">
+                  {reagent.id}
+                </span>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => {
+              sound.playClick();
+              setShowFullShelf((v) => !v);
+            }}
+            title={showFullShelf ? 'Thu gọn về 12 chất chuẩn' : 'Mở rộng thêm 27 hóa chất'}
+            className="shrink-0 w-11 h-[62px] rounded-xl bg-[#0F172A] hover:bg-slate-800 border border-white/10 text-[11px] font-mono text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
+          >
+            {showFullShelf ? '12' : `+${REAGENTS_SHELF.length - 12}`}
+          </button>
+        </div>
+
+        {showFullShelf && (
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1 max-w-xs">
+              <Search className="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm chất..."
+                placeholder="Tìm hóa chất..."
                 aria-label="Tìm hóa chất trên kệ"
-                className="w-full pl-6 pr-6 py-1 rounded-lg bg-[#0F172A] border border-white/10 focus:border-[#86EFAC] focus:outline-none text-[11px] text-white placeholder:text-slate-500"
+                className="w-full pl-7 pr-6 py-1 rounded-lg bg-[#0F172A] border border-white/10 focus:border-[#86EFAC] focus:outline-none text-xs text-white placeholder:text-slate-500"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label="Xóa từ khóa tìm kiếm"
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
                 >
                   <X className="w-3 h-3" />
                 </button>
               )}
             </div>
-          )}
-
-          {unknownChemicalNotice ? (
-            <div
-              data-testid="unknown-chemical-notice"
-              className="p-2.5 rounded-xl bg-[#0F172A] border border-sky-400/30 text-center space-y-1.5 my-2"
-            >
-              <p className="text-[11px] font-semibold text-white">{unknownChemicalNotice.message}</p>
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="px-2 py-1 rounded-lg bg-[#1E293B] text-[10px] text-[#7DD3FC] cursor-pointer"
-              >
-                Hiện lại kệ
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-1.5 overflow-y-auto max-h-[540px] pr-0.5">
-              {filteredReagents.map((reagent) => {
-                const tracked = tubeEntries.find((e) => e.id === reagent.id);
-                const hoverData: HoverPreview = {
-                  colorHex: reagent.colorHex,
-                  formula: reagent.formula,
-                  state: mapPhysicalState(reagent),
-                };
-                return (
-                  <button
-                    key={reagent.id}
-                    type="button"
-                    draggable
-                    onDragStart={(e) => {
-                      e.dataTransfer.setData('text/plain', reagent.id);
-                    }}
-                    onMouseEnter={() => setHoveredReagent(hoverData)}
-                    onMouseLeave={() => setHoveredReagent(null)}
-                    onTouchStart={() => setPouringReagent(reagent)}
-                    onClick={() => handleAddReagent(reagent)}
-                    title={`${reagent.formula} — ${reagent.name}`}
-                    className={`p-1.5 rounded-xl border transition flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95 ${
-                      tracked
-                        ? 'bg-emerald-950/35 border-[#86EFAC]/60'
-                        : 'bg-[#0F172A] hover:bg-slate-800 border-white/10 hover:border-[#86EFAC]/50'
-                    }`}
-                  >
-                    {/* Compact 40x40px Reagent Bottle Icon */}
-                    <div className="w-10 h-10 rounded-lg relative overflow-hidden border border-white/25 bg-slate-950/80 flex items-center justify-center shrink-0">
-                      <div
-                        className="absolute bottom-0 inset-x-0 h-[72%] opacity-90"
-                        style={{ backgroundColor: reagent.colorCss }}
-                      />
-                      <span
-                        className="relative z-10 font-mono font-bold text-[10px] drop-shadow"
-                        style={{ color: reagent.textColorCss }}
-                      >
-                        {reagent.id}
-                      </span>
-                    </div>
-                    <span className="font-mono font-semibold text-[11px] text-white truncate max-w-full">
-                      {reagent.id}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </aside>
-
-        {/* =================================================================== */}
-        {/* 2. ỐNG NGHIỆM CHÍNH (60% — TO, RÕ, CHỈ SLIDER + NÚT XÓA GÓC)        */}
-        {/* =================================================================== */}
-        <section
-          onDragOver={(e) => {
-            e.preventDefault();
-            setIsDragOverTube(true);
-          }}
-          onDragLeave={() => setIsDragOverTube(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setIsDragOverTube(false);
-            const reagentId = e.dataTransfer.getData('text/plain');
-            const found = REAGENTS_SHELF.find((r) => r.id === reagentId);
-            if (found) handleAddReagent(found);
-          }}
-          className={`relative rounded-2xl overflow-hidden border bg-[#0F172A] flex flex-col ${
-            isDragOverTube ? 'border-[#7DD3FC] ring-2 ring-[#7DD3FC]/40' : 'border-white/10'
-          }`}
-        >
-          <div className="relative flex-1 min-h-[540px] lg:h-[calc(100vh-124px)] bg-[#0F172A]">
-            {/* Visual Mercury Thermometer Strip (top-left) */}
-            <div
-              className="absolute top-3 left-3 z-20 flex items-center gap-2 bg-[#1E293B]/90 px-2.5 py-2 rounded-xl border border-white/10 pointer-events-none"
-              title="Nhiệt kế thủy ngân (-10°C đến 200°C)"
-            >
-              <div className="w-2.5 h-16 rounded-full bg-[#0F172A] border border-white/20 p-0.5 flex flex-col justify-end overflow-hidden">
-                <div
-                  className="w-full rounded-full transition-all duration-300"
-                  style={{
-                    height: `${mercuryPct}%`,
-                    backgroundColor: tubeTemp >= 60 ? '#EF4444' : '#FB923C',
-                  }}
-                />
-              </div>
-              <div className="flex flex-col text-[11px] font-mono leading-tight">
-                <span className="text-[#FB923C] font-bold flex items-center gap-1">
-                  <Thermometer className="w-3 h-3" />
-                  {tubeTemp.toFixed(0)}°C
-                </span>
-                <span className="text-[#7DD3FC]">{fillToMl(computedFillLevel).toFixed(1)} mL</span>
-                {tubeEntries.length > 0 && (
-                  <span className="text-[#86EFAC] text-[10px]">
-                    {tubeEntries.map((e) => e.id).join(' + ')}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* Minimal Top-Right Action Strip + Small Corner "Xóa" Button */}
-            <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handleShakeTube}
-                title="Lắc ống nghiệm"
-                aria-label="Lắc ống nghiệm"
-                className="w-8 h-8 rounded-lg bg-[#1E293B]/90 hover:bg-slate-700 text-cyan-300 border border-white/10 flex items-center justify-center cursor-pointer"
-              >
-                <Waves className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={handleToggleLamp}
-                title="Đốt đèn cồn đun nóng"
-                aria-label="Đốt đèn cồn"
-                className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer ${
-                  lampOn
-                    ? 'bg-[#FB923C] text-slate-950 border-orange-400'
-                    : 'bg-[#1E293B]/90 hover:bg-slate-700 text-orange-300 border-white/10'
-                }`}
-              >
-                <Flame className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={handleTitrationDrop}
-                title="Nhỏ từng giọt"
-                aria-label="Nhỏ giọt"
-                className="w-8 h-8 rounded-lg bg-[#1E293B]/90 hover:bg-slate-700 text-pink-300 border border-white/10 flex items-center justify-center cursor-pointer"
-              >
-                <Pipette className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  sound.playClick();
-                  setManualGlow((g) => !g);
-                }}
-                title="Tắt/mở hiệu ứng phát sáng"
-                aria-label="Phát sáng"
-                className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer ${
-                  isEffectGlowing
-                    ? 'bg-[#86EFAC] text-slate-950 border-emerald-400'
-                    : 'bg-[#1E293B]/90 hover:bg-slate-700 text-sky-300 border-white/10'
-                }`}
-              >
-                <Sun className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={handleResetTube}
-                title="Xóa chất trong ống nghiệm"
-                className="px-2.5 h-8 rounded-lg bg-[#1E293B]/90 hover:bg-rose-950/70 text-slate-200 hover:text-rose-200 border border-white/10 text-[11px] font-semibold cursor-pointer"
-              >
-                Xóa
-              </button>
-            </div>
-
-            {isDragOverTube && (
-              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 bg-[#1E293B]/95 border border-[#7DD3FC] px-3 py-1 rounded-lg text-[11px] font-semibold text-[#7DD3FC] pointer-events-none">
-                Thả lọ hóa chất vào đây
-              </div>
+            {unknownChemicalNotice && (
+              <span data-testid="unknown-chemical-notice" className="text-[11px] text-sky-200">
+                {unknownChemicalNotice.message}
+              </span>
             )}
-
-            {isPouring && pouringReagent && !isDragOverTube && (
-              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 bg-[#1E293B] border border-[#FB923C] px-3 py-1 rounded-lg text-[11px] font-semibold text-white pointer-events-none">
-                Đang rót {pouringReagent.id}...
-              </div>
-            )}
-
-            {popNotice && (
-              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 bg-rose-950 border border-rose-500 px-3 py-1 rounded-lg text-[11px] font-semibold text-rose-100 pointer-events-none">
-                {popNotice}
-              </div>
-            )}
-
-            <RealisticTestTubeCanvas
-              fillLevel={computedFillLevel}
-              liquidColorHex={computedColorHex}
-              isClearLiquid={isClearSolution}
-              colorLerpSec={activeReaction?.effect.colorLerpSec ?? 0.5}
-              pourColorHex={pouringReagent?.colorHex ?? computedColorHex}
-              isPouring={isPouring}
-              pour={pourCmd}
-              hoverReagent={hoveredReagent}
-              dragOver={isDragOverTube}
-              shakeNonce={shakeNonce}
-              stirNonce={stirNonce}
-              temperatureC={tubeTemp}
-              isHeating={lampOn || (tubeTemp >= 60 && (liquidReagents.length > 0 || tubeEntries.length === 0))}
-              lampOn={lampOn}
-              isGlowing={isEffectGlowing}
-              glowColorHex={activeReaction?.effect.glowColorHex ?? null}
-              glowPulseHz={activeReaction?.effect.glowPulseHz ?? 1.0}
-              hasBubbles={Boolean(activeReaction?.effect.hasBubbles)}
-              bubbleColorHex={activeReaction?.effect.gasColorHex ?? 0xffffff}
-              hasPrecipitate={activeReaction?.effect.kind === 'precipitate'}
-              precipitateColorHex={activeReaction?.effect.precipitateColorHex ?? 0x38bdf8}
-              hasFumes={Boolean(activeReaction?.effect.hasFumes)}
-              fumeColorHex={activeReaction?.effect.fumeColorHex ?? 0xb45309}
-              fumeDirection={activeReaction?.effect.fumeDirection ?? 'up'}
-              solidColorHex={solidReagent?.colorHex ?? null}
-              solidDissolve={Boolean(activeReaction?.effect.solidDissolve)}
-              solidCoatColorHex={activeReaction?.effect.solidCoatColorHex ?? null}
-              dropNonce={dropNonce}
-              dropColorHex={titrationTargetHex}
-              showDropper={showDropper}
-              isStoppered={isStoppered}
-              pressureAtm={pressureAtm}
-              stopperPopNonce={stopperPopNonce}
-              autoRotate={autoRotate}
-              onPourImpact={(nonce) => commitPour(nonce)}
-              onPick={(part) => {
-                if (part === 'lamp') handleToggleLamp();
-                else if (part === 'stopper') handleToggleStopper();
-                else handleShakeTube();
-              }}
-              onTubeClick={handleShakeTube}
-              onRegisterCapture={(fn) => {
-                captureCanvasRef.current = fn;
-              }}
-            />
           </div>
+        )}
+      </div>
 
-          {/* ONLY 2 Compact Bottom Sliders directly below test tube */}
-          <div className="px-4 py-2.5 bg-[#1E293B] border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
-            <div className="flex items-center gap-2">
-              <label
-                htmlFor="lab-fill-slider"
-                className="text-[11px] font-semibold text-slate-200 shrink-0 w-24"
-              >
-                Mực nước:{' '}
-                <span className="font-mono text-[#7DD3FC] font-bold">
-                  {Math.round(computedFillLevel * 100)}%
-                </span>
-              </label>
-              <input
-                id="lab-fill-slider"
-                type="range"
-                aria-label="Mực chất lỏng"
-                min={0.1}
-                max={0.9}
-                step={0.05}
-                value={Math.max(0.1, computedFillLevel)}
-                onChange={(e) => setCustomFillLevel(parseFloat(e.target.value))}
-                className="w-full accent-[#0284C7] h-1.5 bg-[#0F172A] rounded-lg cursor-pointer"
-              />
-            </div>
-
-            <div className="flex items-center gap-2">
-              <label
-                htmlFor="lab-temp-slider"
-                className="text-[11px] font-semibold text-slate-200 shrink-0 w-24"
-              >
-                Nhiệt độ:{' '}
-                <span className="font-mono text-[#FB923C] font-bold">{tubeTemp.toFixed(0)}°C</span>
-              </label>
-              <input
-                id="lab-temp-slider"
-                type="range"
-                aria-label="Nhiệt độ ống nghiệm"
-                min={-10}
-                max={200}
-                step={1}
-                value={tubeTemp}
-                onChange={(e) => setTubeTemp(parseInt(e.target.value, 10))}
-                className="w-full accent-[#FB923C] h-1.5 bg-[#0F172A] rounded-lg cursor-pointer"
-              />
-            </div>
-          </div>
-        </section>
-
-        {/* =================================================================== */}
-        {/* 3. SỔ TAY GỌN (25% — CHỈ 3 DÒNG MỖI PHẢN ỨNG)                       */}
-        {/* =================================================================== */}
-        <aside
-          className="bg-[#1E293B] p-3 rounded-2xl border border-white/10 flex flex-col gap-2.5"
+      {/* =================================================================== */}
+      {/* 4. SỔ TAY 1 DÒNG MỖI PHẢN ỨNG (MONO 13PX, TRẮNG TRÊN NỀN TỐI)       */}
+      {/* =================================================================== */}
+      {(sortedNotebook.length > 0 || friendlyNotice || pendingQueueCount > 0) && (
+        <div
+          className="px-3 py-2 rounded-xl bg-[#1E293B] border border-white/10 flex flex-col gap-1.5"
           data-testid="lab-notebook-panel"
         >
-          <div className="flex items-center justify-between border-b border-white/10 pb-2">
-            <h4 className="font-bold text-white text-xs uppercase tracking-wide">
-              Sổ tay ({notebook.length})
-            </h4>
-            {notebook.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setNotebook([]);
-                  reactionCounterRef.current = 0;
-                  reactionRepeatMapRef.current.clear();
-                }}
-                aria-label="Xóa tất cả sổ tay"
-                title="Xóa hết sổ tay"
-                className="p-1 rounded-md text-slate-400 hover:text-rose-300 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
           {friendlyNotice && (
-            <p
+            <div
               data-testid="ai-friendly-notice"
-              className="text-[11px] text-sky-200 bg-[#0F172A] border border-sky-400/30 rounded-lg px-2.5 py-1.5"
+              className="font-mono text-[13px] text-sky-200 whitespace-nowrap overflow-x-auto"
             >
               {friendlyNotice.message}
-            </p>
+            </div>
           )}
 
           {pendingQueueCount > 0 && (
-            <p className="text-[10px] font-mono text-amber-200 bg-amber-950/60 border border-amber-500/30 rounded-lg px-2.5 py-1">
-              Đang chạy nối tiếp (+{pendingQueueCount} phản ứng)...
-            </p>
+            <div className="font-mono text-[12px] text-amber-200">
+              Đang chạy nối tiếp (+{pendingQueueCount})...
+            </div>
           )}
 
-          <div className="flex-1 overflow-y-auto space-y-2 max-h-[540px] pr-0.5">
-            {sortedNotebook.length === 0 ? (
-              <p className="text-xs text-slate-400 italic text-center py-8">
-                Kéo hoặc chạm 2 hóa chất để AI tự nhận diện phản ứng.
-              </p>
-            ) : (
-              sortedNotebook.map((entry) => (
-                <div
-                  key={entry.uid}
-                  data-testid="notebook-entry-card"
-                  style={{
-                    backgroundColor: '#FEF3C7',
-                    backgroundImage:
-                      'repeating-linear-gradient(transparent, transparent 23px, rgba(180, 130, 50, 0.16) 24px)',
-                  }}
-                  className="p-2.5 rounded-xl border border-amber-300 text-[#0F172A] flex items-start justify-between gap-2 text-xs"
+          {sortedNotebook.map((entry) => (
+            <div
+              key={entry.uid}
+              data-testid="notebook-entry-card"
+              className="px-2.5 py-1.5 rounded-lg bg-[#0F172A] border border-white/5 flex items-center justify-between gap-3"
+            >
+              <div className="font-mono text-[13px] text-white whitespace-nowrap overflow-x-auto flex-1 min-w-0">
+                {entry.reaction.equation} • {entry.reaction.observations[0]}
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleCopyEntry(entry)}
+                  aria-label={`Copy phản ứng #${entry.index}`}
+                  title="Copy"
+                  className="p-1 rounded hover:bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
                 >
-                  {/* Strictly 3 lines: Equation, 1-sentence Phenomenon, Timestamp */}
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="font-mono text-[11px] font-bold text-orange-700 truncate">
-                      {entry.reaction.equation}
-                    </div>
-                    <p className="text-[11px] text-slate-800 line-clamp-1">
-                      {entry.reaction.observations[0]}
-                    </p>
-                    <div className="text-[10px] font-mono text-slate-600">{entry.time}</div>
-                  </div>
-
-                  {/* Tiny right-side icon buttons */}
-                  <div className="flex flex-col items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleCopyEntry(entry)}
-                      aria-label={`Copy phản ứng #${entry.index}`}
-                      title="Copy phương trình"
-                      className="p-1 rounded bg-white/75 hover:bg-white text-sky-700 cursor-pointer"
-                    >
-                      {copiedUid === entry.uid ? (
-                        <Check className="w-3 h-3 text-emerald-600" />
-                      ) : (
-                        <Copy className="w-3 h-3" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleCaptureEntry(entry.uid)}
-                      aria-label={`Chụp ảnh ống nghiệm cho phản ứng #${entry.index}`}
-                      title="Chụp ảnh ống nghiệm"
-                      className="p-1 rounded bg-white/75 hover:bg-white text-orange-600 cursor-pointer"
-                    >
-                      <Camera className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteEntry(entry.uid)}
-                      aria-label={`Xóa phản ứng #${entry.index}`}
-                      title="Xóa"
-                      className="p-1 rounded bg-white/75 hover:bg-rose-100 text-slate-600 hover:text-rose-700 cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </aside>
-      </div>
+                  {copiedUid === entry.uid ? (
+                    <Check className="w-3.5 h-3.5 text-[#86EFAC]" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteEntry(entry.uid)}
+                  aria-label={`Xóa phản ứng #${entry.index}`}
+                  title="Xóa"
+                  className="p-1 rounded hover:bg-rose-950/60 text-slate-400 hover:text-rose-300 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };
